@@ -15,6 +15,8 @@ namespace KiloZh
         private static readonly Color Accent = Color.FromArgb(22, 82, 172);
         private static readonly Color Edge = Color.FromArgb(204, 214, 227);
         private readonly TextBox source, target;
+        private readonly CheckBox createDesktop, removeEnglish;
+        private readonly Shortcuts shortcuts;
         private readonly Button browseSource, browseTarget, secondary, primary;
         private readonly Label status, percent, hint, note;
         private readonly LinkLabel download;
@@ -26,8 +28,11 @@ namespace KiloZh
         private volatile Tuple<int, string> latest;
         private readonly Font sectionFont, titleFont, detailFont;
 
-        public SetupWindow()
+        public SetupWindow() : this(Shortcuts.CurrentUser()) { }
+
+        internal SetupWindow(Shortcuts shortcuts)
         {
+            this.shortcuts = shortcuts;
             Text = "Kilo Desktop 简体中文补丁";
             BackColor = Color.White;
             ForeColor = Ink;
@@ -41,7 +46,7 @@ namespace KiloZh
             AutoScaleMode = AutoScaleMode.None;
             // Use a single coordinate space at the process's effective system DPI.
             using (Graphics g = CreateGraphics()) dpiScale = g.DpiX / 96f;
-            ClientSize = new Size(U(644), U(438));
+            ClientSize = new Size(U(644), U(500));
             AutoScroll = true;
             SuspendLayout();
 
@@ -69,16 +74,19 @@ namespace KiloZh
             browseTarget.Click += delegate { Browse(true); };
             hint = Caption("请选择尚不存在的新目录。浏览时选择上级目录，安装器会补上文件夹名。", 28, 251, 588, 23, detailFont, Muted);
 
-            status = Caption("准备就绪，安装前将校验原版文件。", 28, 289, 522, 25, Font, Ink);
-            percent = Caption("0%", 550, 289, 66, 25, detailFont, Muted);
-            percent.TextAlign = ContentAlignment.MiddleRight;
-            bar = new ProgressBar { Bounds = Box(28, 321, 588, 10), Style = ProgressBarStyle.Continuous };
-            Controls.Add(bar);
-            Divider(363);
+            createDesktop = Option("在桌面创建「Kilo 中文版」快捷方式", 282, true);
+            removeEnglish = Option("移除官方英文版的桌面快捷方式（保留原版程序）", 310, false);
 
-            note = Caption("无需管理员权限", 28, 383, 288, 34, detailFont, Muted);
-            secondary = MakeButton("取消", 336, 382, 124, 37, false);
-            primary = MakeButton("安装中文版", 472, 382, 144, 37, true);
+            status = Caption("准备就绪，安装前将校验原版文件。", 28, 351, 522, 25, Font, Ink);
+            percent = Caption("0%", 550, 351, 66, 25, detailFont, Muted);
+            percent.TextAlign = ContentAlignment.MiddleRight;
+            bar = new ProgressBar { Bounds = Box(28, 383, 588, 10), Style = ProgressBarStyle.Continuous };
+            Controls.Add(bar);
+            Divider(425);
+
+            note = Caption("无需管理员权限", 28, 445, 288, 34, detailFont, Muted);
+            secondary = MakeButton("取消", 336, 444, 124, 37, false);
+            primary = MakeButton("安装中文版", 472, 444, 144, 37, true);
             secondary.Click += delegate { if (installed) Open(installedAt, true); else Close(); };
             primary.Click += InstallOrLaunch;
             AcceptButton = primary;
@@ -116,6 +124,16 @@ namespace KiloZh
         private void Divider(int y)
         {
             Controls.Add(new Panel { BackColor = Edge, Bounds = Box(0, y, 644, 1) });
+        }
+
+        private CheckBox Option(string text, int y, bool selected)
+        {
+            var option = new CheckBox {
+                Text = text, Checked = selected, Bounds = Box(28, y, 588, 26),
+                UseVisualStyleBackColor = true, Cursor = Cursors.Hand
+            };
+            Controls.Add(option);
+            return option;
         }
 
         private TextBox PathField(int y, string path)
@@ -206,12 +224,28 @@ namespace KiloZh
                 CancelButton = null;
                 AcceptButton = null;
                 primary.Focus();
-                status.Text = "安装完成。打开安装目录或启动中文版。";
+                status.Text = "安装完成。";
                 status.ForeColor = Color.FromArgb(20, 117, 79);
                 note.Text = "原版保留在原位置";
                 hint.Text = "中文版的启动程序为 Kilo-ZH.exe。";
                 percent.Text = "100%";
                 bar.Value = 100;
+
+                // Optional shell integration must never roll back a verified installation.
+                string warning;
+                try {
+                    warning = shortcuts.Apply(src, dst, createDesktop.Checked, removeEnglish.Checked);
+                } catch (Exception ex) { warning = ex.Message; }
+                if (String.IsNullOrEmpty(warning)) {
+                    status.Text = createDesktop.Checked
+                        ? "安装完成。下次请双击桌面上的「Kilo 中文版」。"
+                        : "安装完成。可从开始菜单打开「Kilo Desktop 中文版」。";
+                } else {
+                    status.Text = "安装完成。部分快捷方式未能设置，可直接启动中文版。";
+                    status.ForeColor = Color.FromArgb(142, 81, 12);
+                    MessageBox.Show(this, warning + Environment.NewLine + "中文版已安装，可直接运行 Kilo-ZH.exe。",
+                        "快捷方式提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             } catch (Exception error) {
                 ticker.Stop();
                 SetReady(true);
@@ -229,6 +263,7 @@ namespace KiloZh
         private void SetReady(bool ready)
         {
             source.ReadOnly = target.ReadOnly = !ready;
+            createDesktop.Enabled = removeEnglish.Enabled = ready;
             download.Enabled = browseSource.Enabled = browseTarget.Enabled = secondary.Enabled = primary.Enabled = ready;
         }
 

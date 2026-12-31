@@ -13,7 +13,7 @@ namespace KiloZh
     {
         static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         internal static string DefaultSource { get { return Path.Combine(Local, "KiloDesktop", "app-1.0.3"); } }
-        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-ZH-1.0.3-zh.1"); } }
+        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-ZH-1.0.3-zh.2"); } }
         const string SourceHash = "138aefab7be3ff66b72afa785ccc3770aa97c9e3ae78d49c7e20e809a8cb7794";
         const string InvalidSource = "原版资源与官方 Kilo Desktop 1.0.3 Windows x64 不匹配。请选择该版本的原始安装目录。";
         const string BadPackage = "补丁数据不完整，请从发布页重新下载安装器并核验 SHA-256。";

@@ -4,8 +4,8 @@ using System.Windows.Forms;
 [assembly:AssemblyTitle("Kilo Desktop 简体中文补丁（非官方）")]
 [assembly:AssemblyDescription("Kilo Desktop Windows x64 简体中文增量安装器")]
 [assembly:AssemblyProduct("Kilo Desktop zh-CN for Windows")]
-[assembly:AssemblyVersion("1.0.3.1")]
-[assembly:AssemblyFileVersion("1.0.3.1")]
+[assembly:AssemblyVersion("1.0.3.2")]
+[assembly:AssemblyFileVersion("1.0.3.2")]
 namespace KiloZh
 {
     internal static class Program

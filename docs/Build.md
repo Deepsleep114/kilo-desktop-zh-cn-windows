@@ -26,12 +26,14 @@ npm.cmd run package
 | `tools/build.mjs` | 校验输入、保留运行时保护设置、生成中文资源包及独立运行时 |
 | `tools/delta.cjs` | 对齐 ASAR 内部文件，生成 COPY 和 DATA 指令，逐字节验证重建结果 |
 | `installer/Engine.cs` | 验证原版和安装器资源，在暂存目录生成中文副本，全部通过后改名为最终目录 |
-| `installer/Window.cs` | 中文安装界面 |
+| `installer/Window.cs` | 中文安装界面与快捷方式选项 |
+| `installer/Shortcuts.cs` | 在当前用户的桌面和开始菜单创建快捷方式，检查已有链接归属 |
+| `tests/ShortcutTests.cs` | 在隔离的临时目录中测试真实 Windows 快捷方式 |
 | `tools/package.ps1` | 压缩运行时和差异，生成校验值，调用系统 C# 编译器 |
 
 原版 `app.asar` 的 SHA-256 为 `138aefab7be3ff66b72afa785ccc3770aa97c9e3ae78d49c7e20e809a8cb7794`。安装器重建的 `app.asar` 应与对应构建目录下 `stats.json` 的 `output` 一致。
 
-安装器支持带两个绝对路径的命令行参数 `--install "原版目录" "目标新目录"`，不会自动启动客户端。退出码 0 表示完成，1 表示安装失败，2 表示参数错误。
+安装器支持带两个绝对路径的命令行参数 `--install "原版目录" "目标新目录"`，不会创建或移除快捷方式，也不会自动启动客户端。退出码 0 表示完成，1 表示安装失败，2 表示参数错误。
 
 ## 维护新版本
 

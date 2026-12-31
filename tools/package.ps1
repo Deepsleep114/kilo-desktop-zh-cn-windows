@@ -29,10 +29,10 @@ if (-not (Test-Path -LiteralPath $zip)) {
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifest = Join-Path $build 'BuildInfo.cs'
 Set-Content -LiteralPath $manifest -Encoding Ascii -Value ('namespace KiloZh { internal static class BuildInfo { internal const string ZipHash = "'+$hash+'"; } }')
-$out = 'dist\Kilo-Desktop-zh-CN-1.0.3-zh.1-win-x64-Setup.exe'
+$out = 'dist\Kilo-Desktop-zh-CN-1.0.3-zh.2-win-x64-Setup.exe'
 New-Item -ItemType Directory -Force -Path dist | Out-Null
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32manifest:installer\app.manifest "/out:$out" "/resource:$zip,payload.zip" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Core.dll installer\Program.cs installer\Engine.cs installer\Window.cs $manifest
+& $csc /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32manifest:installer\app.manifest "/out:$out" "/resource:$zip,payload.zip" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Core.dll /reference:Microsoft.CSharp.dll installer\Shortcuts.cs installer\Program.cs installer\Engine.cs installer\Window.cs $manifest
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 $sum = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding Ascii -Value "$sum  $([IO.Path]::GetFileName($out))"
