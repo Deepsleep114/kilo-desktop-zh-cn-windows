@@ -3,11 +3,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
-const official = () =>
-  path.resolve(
+const official = () => {
+  const cached = path.join(__dirname, "../.cache/x64/lib/net45");
+  return path.resolve(
     process.env.KILO_SOURCE ||
-      path.join(process.env.LOCALAPPDATA, "KiloDesktop", "app-1.0.3"),
+      (fs.existsSync(cached)
+        ? cached
+        : path.join(process.env.LOCALAPPDATA, "KiloDesktop", "app-1.0.4")),
   );
+};
 function list(root) {
   const result = [];
   function walk(dir) {

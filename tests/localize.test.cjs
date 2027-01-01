@@ -1,57 +1,134 @@
+"use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { transform } = require("../tools/localize.cjs");
-const pad = " ".repeat(180000);
-function render(sample) {
-  return transform(pad + sample).slice(pad.length);
+const {
+  manifest,
+  translator,
+  systemLanguage,
+} = require("../runtime/language.cjs");
+const { collect, serialize, validate } = require("../tools/catalog.cjs");
+const catalog = collect();
+const tr = translator(catalog, "zh-CN");
+function render(code, pos = 180000) {
+  return transform(" ".repeat(pos) + code).slice(pos);
 }
-
-test("Visible labels change while IDs, role, editor prompts and protocol stay intact", () => {
-  const sample =
-    "const item={title:\x60Settings\x60,id:\x60Settings\x60,role:\x60Settings\x60,prompt:\x60Settings\x60,protocol:\x60OpenAI Compatible\x60};";
-  assert.equal(
-    render(sample),
-    sample.replace("title:\x60Settings\x60", "title:\x60设置\x60"),
+function evaluate(code, locale = "zh-CN") {
+  const fn = translator(catalog, locale);
+  return new Function("__kl", "__klManifest", "return " + render(code))(
+    fn,
+    (s) => manifest(s, fn),
   );
-});
-test("Browser pane label is also covered in the early manifest", () => {
-  const prefix = " ".repeat(155500);
-  assert.equal(
-    transform(prefix + "const item={title:\x60Browser\x60};").slice(
-      prefix.length,
-    ),
-    "const item={title:\x60浏览器\x60};",
+}
+test("UI labels change, machine-readable keys, actions, editor prompts, protocol and user values stay intact", () => {
+  const item = evaluate(
+    "({title:`Settings`,id:`Settings`,role:`Settings`,prompt:`Settings`,method:`Read`,command:`Delete`,protocol:`OpenAI Compatible`,content:`Settings`,href:`Settings`})",
   );
+  assert.deepEqual(item, {
+    title: "设置",
+    id: "Settings",
+    role: "Settings",
+    prompt: "Settings",
+    method: "Read",
+    command: "Delete",
+    protocol: "OpenAI Compatible",
+    content: "Settings",
+    href: "Settings",
+  });
 });
-test("Do not localize Git enum values, keyboard bindings or HTTP headers", () => {
+test("The early browser pane and menu labels are localized by context", () => {
+  assert(render("({title:`Browser`})", 153070).includes('__kl("Browser")'));
+  assert.equal(tr("menu\u0004View"), "视图");
+  assert.equal(tr("View"), "查看");
+  assert.equal(tr("done\u0004Read"), "已读取");
+  assert.equal(tr("live\u0004Reading"), "正在读取");
+  assert.equal(translator(catalog, "en-US")("menu\u0004View"), "View");
+});
+test("Git enum values, keyboard bindings, URLs and HTTP headers are unchanged", () => {
   const code =
-    "const item={kind:b([\x60Copied\x60,\x60Renamed\x60]),keybinding:\x60Delete\x60};headers.get(\x60Location\x60);if(e.key===\x60Delete\x60)remove();";
+    "const item={kind:b([`Copied`,`Renamed`]),keybinding:`Delete`};headers.get(`Location`);if(e.key===`Delete`)remove();";
   assert.equal(render(code), code);
 });
-test("Variable expressions stay in the translated template", () => {
-  const code = "const item={label:\x60Open $" + "{path.name}\x60};";
-  const result = render(code);
-  assert.match(result, /打开/);
-  assert.ok(result.includes("$" + "{path.name}"));
-});
-test("Embedded extension manifest keeps its IDs", () => {
-  const s =
-    'const m=JSON.parse(\x60{"extensions":{"a":[{"id":"Local folder","title":"Local folder"}]}}\x60);';
+test("Dynamic expressions retain evaluation order, coercion and literal user data", () => {
+  const line = "({label:`Remove ${next()} from ${next()}`})";
+  const values = ["x$&${…}`", "<button>Save</button>"];
+  const result = new Function("__kl", "next", "return " + render(line))(
+    tr,
+    () => values.shift(),
+  );
   assert.equal(
-    render(s),
-    s.replace('"title":"Local folder"', '"title":"本地文件夹"'),
+    result.label,
+    tr("Remove ${…} from ${…}", "x$&${…}`", "<button>Save</button>"),
+  );
+  assert.equal(values.length, 0);
+  const en = evaluate('({label:`Open ${"Settings"}`})', "en-US");
+  assert.equal(en.label, "Open Settings");
+});
+test("Nested expression context and manifest data stay intact", () => {
+  const sample =
+    'JSON.parse(`{"extensions":{"a":[{"id":"Local folder","title":"Local folder","protocol":"Settings","role":"Chat"}]}}`)';
+  assert.deepEqual(evaluate(sample).extensions.a[0], {
+    id: "Local folder",
+    title: "本地文件夹",
+    protocol: "Settings",
+    role: "Chat",
+  });
+  assert.equal(evaluate(sample, "en-US").extensions.a[0].title, "Local folder");
+});
+test("All locales and variables pass catalog validation; invalid inputs are rejected", () => {
+  assert.equal(Object.keys(catalog.languages).length, 10);
+  assert.equal(Object.keys(catalog.messages).length, 9);
+  assert.equal(serialize(catalog).toString().includes("<script>"), false);
+  for (const messages of Object.values(catalog.messages))
+    assert(Object.keys(messages).length >= 3000);
+  for (const data of [
+    { "Open ${…}": "Broken" },
+    { "Unknown key": "Bad" },
+    { "Open ${…}": "${…} {1}" },
+    { Settings: "" },
+    { Settings: 42 },
+    { "${…} files": { one: "${…} file" } },
+  ])
+    assert.throws(() => validate("test", data, false));
+});
+test("Russian count variants use Intl plural rules and safely render arbitrary data", () => {
+  const ru = translator(catalog, "ru-RU");
+  for (const [n, noun] of [
+    [1, "файл"],
+    [2, "файла"],
+    [5, "файлов"],
+    [11, "файлов"],
+    [21, "файл"],
+    [22, "файла"],
+    [100, "файлов"],
+  ])
+    assert.equal(ru("${…} files", String(n)), n + " " + noun);
+  assert.equal(ru("${…} files", "N"), "N файлов");
+  assert.equal(ru("Not translated: ${…}", "My {0}"), "Not translated: My {0}");
+  assert.equal(ru("toString"), "toString");
+  assert.equal(
+    translator({ messages: { xx: { test: "${…}" } } }, "en-US")("test"),
+    "test",
   );
 });
-test("Translations preserve placeholder counts", () => {
-  for (const f of ["zh-CN", "main.zh-CN"])
-    for (const [k, v] of Object.entries(require("../locales/" + f + ".json"))) {
-      assert.ok(v.length > 0);
-      assert.equal(k.split("$" + "{…}").length, v.split("$" + "{…}").length, k);
-    }
+test("Windows language fallback matches regions and Chinese script names", () => {
+  for (const [name, expected] of Object.entries({
+    "zh-Hans-HK": "zh-CN",
+    zh_TW: "zh-TW",
+    "zh-HK": "zh-TW",
+    "zh-MO": "zh-TW",
+    "zh-Hant": "zh-TW",
+    "zh-SG": "zh-CN",
+    "fr-CA": "fr-FR",
+    "pt-PT": "pt-BR",
+    "es-AR": "es-ES",
+    "en-GB": "en-US",
+    unknown: "en-US",
+  }))
+    assert.equal(systemLanguage(name, catalog.languages), expected);
 });
-test("Reject a changed main-process layout instead of guessing offsets", () => {
+test("Changed main process source is rejected", () =>
   assert.throws(
     () => transform("const unrelated = 42;", true),
     /Version guard/,
-  );
-});
+  ));

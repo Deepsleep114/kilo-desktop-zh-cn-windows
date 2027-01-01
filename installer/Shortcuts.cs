@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace KiloZh
+namespace KiloIntl
 {
     // Called on the UI's STA thread only after the verified install has been committed.
     internal sealed class Shortcuts
     {
-        private const string Description = "Kilo Desktop 简体中文版 1.0.3";
+        private const string Description = "Kilo Desktop Multilingual 1.0.4";
         private readonly string desktop, programs;
         internal Shortcuts(string desktop, string programs)
         {
@@ -24,11 +24,11 @@ namespace KiloZh
 
         private static string LinkPath(string folder, string name)
         {
-            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("找不到快捷方式目录。");
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException(Strings.Get("path"));
             string path = Path.Combine(folder, name + ".lnk");
             if (Directory.Exists(path) || (File.Exists(path) &&
                 (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
-                throw new IOException("已保留同名目录或链接。");
+                throw new IOException(Strings.Get("protected"));
             return path;
         }
 
@@ -37,22 +37,40 @@ namespace KiloZh
             return String.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
+        private static void CheckOwner(dynamic shell, string path)
+        {
+            if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException(Strings.Get("protected"));
+            dynamic old = shell.CreateShortcut(path);
+            try {
+                if (!Same(Path.GetFileName((string)old.TargetPath), "Kilo-Intl.exe") ||
+                    old.Description != Description || !String.IsNullOrEmpty((string)old.Arguments))
+                    throw new IOException(Strings.Get("protected"));
+            } finally { Marshal.FinalReleaseComObject(old); }
+        }
+
+        private static void ReplaceOwned(dynamic shell, string temp, string path)
+        {
+            // The shell can briefly hold a freshly updated .lnk open. On each
+            // retry, re-open the link and recheck its ownership before replacing it.
+            for (int i = 0; ; i++) {
+                CheckOwner(shell, path);
+                try { File.Replace(temp, path, null); return; }
+                catch (IOException error) {
+                    int code = error.HResult & 65535;
+                    if (i >= 5 || (code != 32 && code != 33 && code != 1175 && code != 1176)) throw;
+                    System.Threading.Thread.Sleep(40 << i);
+                }
+            }
+        }
+
         private static void Write(dynamic shell, string folder, string name, string install)
         {
             string path = LinkPath(folder, name);
-            string exe = Path.Combine(install, "Kilo-ZH.exe");
-            if (!File.Exists(exe)) throw new FileNotFoundException("未找到中文版程序。");
+            string exe = Path.Combine(install, "Kilo-Intl.exe");
+            if (!File.Exists(exe)) throw new FileNotFoundException("Kilo-Intl.exe");
             bool update = File.Exists(path);
-            if (update) {
-                dynamic old = shell.CreateShortcut(path);
-                try {
-                    if (!Same(Path.GetFileName((string)old.TargetPath), "Kilo-ZH.exe") ||
-                        old.Description != Description || !String.IsNullOrEmpty((string)old.Arguments))
-                        throw new IOException("同名快捷方式不属于本安装器，已保留。");
-                } finally { Marshal.FinalReleaseComObject(old); }
-            }
-
-            string temp = Path.Combine(folder, ".kzh-" + Guid.NewGuid().ToString("N") + ".lnk");
+            string temp = Path.Combine(folder, ".kintl-" + Guid.NewGuid().ToString("N") + ".lnk");
             try {
                 dynamic link = shell.CreateShortcut(temp);
                 try {
@@ -63,7 +81,7 @@ namespace KiloZh
                     link.IconLocation = (File.Exists(icon) ? icon : exe) + ",0";
                     link.Save();
                 } finally { Marshal.FinalReleaseComObject(link); }
-                if (update) File.Replace(temp, path, null);
+                if (update) ReplaceOwned(shell, temp, path);
                 else File.Move(temp, path);
             } finally { if (File.Exists(temp)) File.Delete(temp); }
         }
@@ -78,10 +96,10 @@ namespace KiloZh
                 string target = link.TargetPath;
                 string folder = source.TrimEnd('\\', '/');
                 bool direct = Same(target, Path.Combine(folder, "kilo-desktop.exe"));
-                bool launcher = Same(Path.GetFileName(folder), "app-1.0.3") &&
+                bool launcher = Same(Path.GetFileName(folder), "app-1.0.4") &&
                     Same(target, Path.Combine(Path.GetDirectoryName(folder), "kilo-desktop.exe"));
                 if ((!direct && !launcher) || !String.IsNullOrEmpty((string)link.Arguments))
-                    throw new IOException("无法确认是官方默认快捷方式，已保留。");
+                    throw new IOException(Strings.Get("protected"));
             } finally { Marshal.FinalReleaseComObject(link); }
             File.Delete(path);
         }
@@ -92,16 +110,16 @@ namespace KiloZh
             object shell = null;
             try {
                 shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-                try { Write(shell, programs, "Kilo Desktop 中文版", install); }
-                catch (Exception e) { warnings.Add("开始菜单：" + e.Message); }
+                try { Write(shell, programs, "Kilo Desktop Multilingual", install); }
+                catch (Exception e) { warnings.Add("Kilo Desktop Multilingual.lnk — " + e.Message); }
                 if (createDesktop) {
-                    try { Write(shell, desktop, "Kilo 中文版", install); }
-                    catch (Exception e) { warnings.Add("中文桌面快捷方式：" + e.Message); }
+                    try { Write(shell, desktop, "Kilo Multilingual", install); }
+                    catch (Exception e) { warnings.Add("Kilo Multilingual.lnk — " + e.Message); }
                 }
                 if (removeEnglish && warnings.Count == 0) {
                     try { RemoveOriginal(shell, desktop, source); }
-                    catch (Exception e) { warnings.Add("英文桌面快捷方式：" + e.Message); }
-                } else if (removeEnglish) warnings.Add("已跳过移除英文桌面快捷方式。");
+                    catch (Exception e) { warnings.Add("Kilo.lnk — " + e.Message); }
+                }
             } catch (Exception e) { warnings.Add(e.Message); }
             finally { if (shell != null) Marshal.FinalReleaseComObject(shell); }
             return String.Join(Environment.NewLine, warnings);

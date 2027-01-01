@@ -241,3 +241,38 @@ test("reject out-of-bounds and empty COPY or DATA instructions", () => {
     assert.throws(() => verify(src, src, bad), /range/);
   }
 });
+
+test("Only an explicitly supplied, data-only locale module may be added to the archive", () => {
+  const name = require("../tools/version.cjs").catalog;
+  const { serialize } = require("../tools/catalog.cjs");
+  const catalog = serialize({
+    languages: { "en-US": ["English"] },
+    messages: { "fr-FR": { Confirm: "Confirmer" } },
+  });
+  const source = asar([[MAIN, "source"]]),
+    target = asar([
+      [MAIN, "source"],
+      [name, catalog],
+    ]);
+  const { delta, stats } = generate(source, target, catalog);
+  assert.deepEqual(stats.changed, [name]);
+  assert.equal(stats.catalogBytes, catalog.length);
+  verify(source, target, delta);
+  assert.throws(() => generate(source, target));
+  assert.throws(() =>
+    generate(source, target, Buffer.from("export default {bad};\\n")),
+  );
+  assert.throws(() =>
+    generate(source, target, serialize({ languages: {}, messages: {} })),
+  );
+  assert.throws(() =>
+    generate(
+      source,
+      asar([
+        [MAIN, "source"],
+        ["evil.js", catalog],
+      ]),
+      catalog,
+    ),
+  );
+});

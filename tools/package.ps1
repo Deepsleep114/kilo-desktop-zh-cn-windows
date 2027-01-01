@@ -1,9 +1,18 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+function Get-InstallerDigest([string]$Path) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).Path)
+    try { return [BitConverter]::ToString($hash.ComputeHash($file)).Replace('-', '').ToLowerInvariant() }
+    finally { $file.Dispose(); $hash.Dispose() }
+}
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$buildName = (Get-Content -LiteralPath '.cache\current.txt' -Raw).Trim()
-if ($buildName -notmatch '^build-[A-Za-z0-9]{6}$') { throw 'Invalid stage name.' }
+$raw = & node.exe tools/release.cjs
+if ($LASTEXITCODE -ne 0) { throw 'Run npm run build for this release before packaging.' }
+$plan = $raw | ConvertFrom-Json
+$buildName = $plan.stage
+if ($buildName -notmatch '^build-[A-Za-z0-9]{6}$' -or $plan.dest -notmatch '^dist[\\/]r[1-9][0-9]*$' -or $plan.filename -notmatch '^Kilo-Desktop-Multilingual-[0-9.]+-r[0-9]+-win-x64-Setup\.exe$') { throw 'Invalid package plan.' }
 $build = (Resolve-Path -LiteralPath ".cache\$buildName").Path
 $payload = Join-Path $build 'payload'
 $zip = Join-Path $build 'payload.zip'
@@ -26,14 +35,35 @@ if (-not (Test-Path -LiteralPath $zip)) {
     } finally { $stream.Dispose() }
     [IO.File]::Move($zip+'.part',$zip)
 }
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+# Check the actual ZIP too, including any ZIP left by an earlier run.
+$pending = @{}
+foreach ($file in Get-ChildItem -LiteralPath $payload -File -Recurse -Force) {
+    $name = $file.FullName.Substring($payload.Length + 1).Replace('\','/')
+    $pending[$name] = $file.FullName
+}
+$readBack = [IO.Compression.ZipFile]::OpenRead($zip)
+try {
+    foreach ($entry in $readBack.Entries) {
+        $name = $entry.FullName
+        if (-not $pending.ContainsKey($name)) { throw "Unexpected or duplicate ZIP entry: $name" }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $data = $entry.Open()
+        try { $digest = [BitConverter]::ToString($sha.ComputeHash($data)).Replace('-', '').ToLowerInvariant() }
+        finally { $data.Dispose(); $sha.Dispose() }
+        if ($digest -ne (Get-InstallerDigest $pending[$name])) { throw "Stale ZIP content: $name" }
+        $pending.Remove($name)
+    }
+    if ($pending.Count -ne 0) { throw 'Incomplete payload.zip. Rebuild before packaging.' }
+} finally { $readBack.Dispose() }
+$hash = Get-InstallerDigest $zip
 $manifest = Join-Path $build 'BuildInfo.cs'
-Set-Content -LiteralPath $manifest -Encoding Ascii -Value ('namespace KiloZh { internal static class BuildInfo { internal const string ZipHash = "'+$hash+'"; } }')
-$out = 'dist\Kilo-Desktop-zh-CN-1.0.3-zh.2-win-x64-Setup.exe'
-New-Item -ItemType Directory -Force -Path dist | Out-Null
+Set-Content -LiteralPath $manifest -Encoding Ascii -Value ('namespace KiloIntl { internal static class BuildInfo { internal const string ZipHash = "'+$hash+'"; } }')
+$out = Join-Path $plan.dest $plan.filename
+$sums = Join-Path $plan.dest 'SHA256SUMS.txt'
+New-Item -ItemType Directory -Force -Path $plan.dest | Out-Null
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32manifest:installer\app.manifest "/out:$out" "/resource:$zip,payload.zip" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Core.dll /reference:Microsoft.CSharp.dll installer\Shortcuts.cs installer\Program.cs installer\Engine.cs installer\Window.cs $manifest
+& $csc /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32manifest:installer\app.manifest "/out:$out" "/resource:$zip,payload.zip" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Core.dll /reference:Microsoft.CSharp.dll /resource:installer\strings.txt,strings.txt installer\Strings.cs installer\Shortcuts.cs installer\Program.cs installer\Engine.cs installer\Window.cs $manifest
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
-$sum = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding Ascii -Value "$sum  $([IO.Path]::GetFileName($out))"
-Get-Content -LiteralPath 'dist\SHA256SUMS.txt'
+$sum = Get-InstallerDigest $out
+Set-Content -LiteralPath $sums -Encoding Ascii -Value "$sum  $([IO.Path]::GetFileName($out))"
+Get-Content -LiteralPath $sums

@@ -9,7 +9,9 @@ import * as asar from "@electron/asar";
 import { packager } from "@electron/packager";
 import { flipFuses, FuseVersion, getCurrentFuseWire } from "@electron/fuses";
 import sources from "./source.cjs";
-import translation from "./localize.cjs";
+import integration from "./integrate.cjs";
+import version from "./version.cjs";
+import release from "./release.cjs";
 import patches from "./delta.cjs";
 
 const { sha, official, list } = sources,
@@ -21,21 +23,38 @@ assert(
 );
 const source = official(),
   input = path.join(source, "resources", "app.asar");
-const baseHash =
-  "138aefab7be3ff66b72afa785ccc3770aa97c9e3ae78d49c7e20e809a8cb7794";
-const resourceHash =
-  "f8c8f0b674871eb856c11084e276f17be1465ff945eb8f949a228429114c9aa3";
+const baseHash = version.archiveSHA256,
+  resourceHash = version.resourceSHA256;
 const cache = path.resolve(".cache");
 fs.mkdirSync(cache, { recursive: true });
 const build = fs.mkdtempSync(path.join(cache, "build-"));
 const payload = path.join(build, "payload");
 const raw = fs.readFileSync(input);
 assert.equal(
+  raw.length,
+  version.archiveSize,
+  "Unexpected ASAR version or CPU architecture",
+);
+const pe = fs.openSync(path.join(source, "kilo-desktop.exe"), "r");
+try {
+  const block = Buffer.alloc(4096);
+  assert.equal(fs.readSync(pe, block, 0, block.length, 0), block.length);
+  const nt = block.readUInt32LE(60);
+  assert(
+    nt <= 4090 &&
+      block.readUInt32LE(nt) === 0x4550 &&
+      block.readUInt16LE(nt + 4) === 0x8664,
+    "Kilo Desktop x64 required",
+  );
+} finally {
+  fs.closeSync(pe);
+}
+assert.equal(
   sha(raw),
   baseHash,
-  "Kilo Desktop 1.0.3 Windows x64 original ASAR required",
+  "Kilo Desktop 1.0.4 Windows x64 original ASAR required",
 );
-const electronZip = "electron-v45.7.0-win32-x64.zip",
+const electronZip = "electron-v45.8.1-win32-x64.zip",
   archive = path.join(cache, electronZip);
 if (!fs.existsSync(archive)) {
   const part = path.join(build, "download.part");
@@ -53,20 +72,20 @@ if (!fs.existsSync(archive)) {
       "600",
       "-o",
       part,
-      "https://github.com/electron/electron/releases/download/v45.7.0/" +
+      "https://github.com/electron/electron/releases/download/v45.8.1/" +
         electronZip,
     ],
     { stdio: "inherit" },
   );
   assert.equal(
     sha(fs.readFileSync(part)),
-    "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82",
+    "79952d052efe63056a11e868b1261585222a2bad42591d92ee90e7c0e10d1178",
   );
   fs.renameSync(part, archive);
 }
 assert.equal(
   sha(fs.readFileSync(archive)),
-  "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82",
+  "79952d052efe63056a11e868b1261585222a2bad42591d92ee90e7c0e10d1178",
   "Electron archive mismatch",
 );
 console.log("Checking resources of the local original…");
@@ -80,26 +99,23 @@ const hdr = asar.getRawHeader(input).header,
   offset = raw.readUInt32LE(4) + 8;
 const read = (name) =>
   asar.extractFile(input, path.normalize(name)).toString("utf8");
-const renderer = ".vite/renderer/main_window/assets/index-Ch40V1L3.js",
-  main = ".vite/build/app.js",
-  html = ".vite/renderer/main_window/index.html";
-const localized = {};
-localized[renderer] = Buffer.from(translation.transform(read(renderer)));
-localized[main] = Buffer.from(translation.transform(read(main), true));
-// Leave room for minimize/maximize/close in the Windows system titlebar.
-const headerStyle =
-  'header:has([data-qa-id="onboarding-exit"]){padding-right:calc(150px + 1rem)!important}';
-localized[html] = Buffer.from(
-  read(html)
-    .replace('<html lang="en">', '<html lang="zh-CN">')
-    .replace("</head>", "<style>" + headerStyle + "</style></head>"),
+const { localized, report, missed, locales } = integration.integrate(read);
+console.log("Translations:", locales.join(", "));
+fs.writeFileSync(
+  path.join(build, "coverage.json"),
+  JSON.stringify({ report, missed }, null, 2),
 );
-assert(localized[html].includes(headerStyle));
+const prefix = path.posix.dirname(version.catalog).split("/");
+const parent = prefix.reduce((v, k) => v.files[k], hdr);
+assert(!parent.files[path.posix.basename(version.catalog)]);
+parent.files[path.posix.basename(version.catalog)] = {
+  size: localized[version.catalog].length,
+};
 console.log(
   "Localized entries",
-  translation.report.length,
+  report.length,
   "Distinct source strings",
-  new Set(translation.report.map((r) => r[1])).size,
+  new Set(report.map((r) => r[1])).size,
 );
 const streams = [];
 function collect(tree, prefix = "") {
@@ -139,7 +155,11 @@ for (const [name, bytes] of Object.entries(localized))
     "Repack failed: " + name,
   );
 const target = fs.readFileSync(dest);
-const { delta, stats } = patches.generate(raw, target);
+const { delta, stats } = patches.generate(
+  raw,
+  target,
+  localized[version.catalog],
+);
 patches.verify(raw, target, delta);
 console.log("Exact reconstruction passed", stats);
 const [result] = await packager({
@@ -147,21 +167,21 @@ const [result] = await packager({
   prebuiltAsar: dest,
   platform: "win32",
   arch: "x64",
-  electronVersion: "45.7.0",
+  electronVersion: "45.8.1",
   electronZipDir: cache,
-  name: "Kilo-ZH",
-  executableName: "Kilo-ZH",
-  appVersion: "1.0.3",
+  name: "Kilo-Intl",
+  executableName: "Kilo-Intl",
+  appVersion: "1.0.4",
   tmpdir: path.join(build, "tmp"),
   out: path.join(build, "runtime"),
   overwrite: false,
   win32metadata: {
     CompanyName: "Community localization",
-    FileDescription: "Kilo Desktop 简体中文（非官方）",
-    ProductName: "Kilo Desktop 中文版",
+    FileDescription: "Kilo Desktop Multilingual (Community)",
+    ProductName: "Kilo Desktop Multilingual",
   },
 });
-const exe = path.join(result, "Kilo-ZH.exe");
+const exe = path.join(result, "Kilo-Intl.exe");
 const orig = await getCurrentFuseWire(path.join(source, "kilo-desktop.exe"));
 const config = { version: FuseVersion.V1, strictlyRequireAllFuses: true };
 for (let i = 0; i < 9; i++) {
@@ -218,13 +238,16 @@ fs.writeFileSync(
   JSON.stringify(
     {
       ...stats,
+      release: release.receipt(root, build),
       output: sha(target),
       source: baseHash,
-      strings: translation.report.length,
+      strings: report.length,
+      distinct: new Set(report.map((r) => r[1])).size,
+      locales,
     },
     null,
     2,
   ),
 );
-fs.writeFileSync(path.join(cache, "current.txt"), path.basename(build));
+fs.writeFileSync(path.join(cache, release.pointer), path.basename(build));
 console.log("Installer inputs ready", path.basename(build));

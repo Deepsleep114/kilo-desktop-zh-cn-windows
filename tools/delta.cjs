@@ -14,8 +14,10 @@ const MAGIC = Buffer.from("KZH1");
 const ANCHOR = 16;
 const MAX_RESYNC = 16 * 1024;
 const MAX_INSERTED = 2 * 1024 * 1024;
+const CATALOG = require("./version.cjs").catalog;
+const MAX_CATALOG = 5 * 1024 * 1024;
 const UI_ASSETS =
-  /^\.vite\/(?:build\/app\.js|renderer\/main_window\/(?:index\.html|assets\/index-[a-zA-Z0-9_-]+\.js))$/;
+  /^\.vite\/(?:build\/(?:app\.js|preload\.cjs)|renderer\/main_window\/(?:index\.html|assets\/index-[a-zA-Z0-9_-]+\.js))$/;
 
 function archive(bytes) {
   assert(
@@ -89,25 +91,45 @@ function align(a, b, x, y, endA, endB) {
   return [endA, endB];
 }
 
-function generate(source, target) {
+function generate(source, target, catalog) {
   const before = archive(source),
     after = archive(target);
   const ops = [],
     changed = [];
-  let inserted = 0;
-  function emit(type, pos, length) {
+  let inserted = 0,
+    catalogSize = 0;
+  if (catalog) {
+    assert(
+      Buffer.isBuffer(catalog) &&
+        !before.entries.has(CATALOG) &&
+        after.entries.has(CATALOG),
+    );
+    const js = catalog.toString("utf8");
+    assert(js.startsWith("export default ") && js.endsWith(";\n"));
+    const parsed = JSON.parse(js.slice("export default ".length, -2));
+    assert(parsed.languages && parsed.messages);
+    assert(catalog.length > 0 && catalog.length <= MAX_CATALOG);
+    catalogSize = catalog.length;
+  }
+  function emit(type, pos, length, isCatalog = false) {
     if (!length) return;
     if (type === DATA) {
       inserted += length;
-      assert(inserted <= MAX_INSERTED, "Literal budget exceeded");
+      assert(inserted <= MAX_INSERTED + catalogSize, "Literal budget exceeded");
     }
     const prev = ops.at(-1);
-    if (prev && prev.type === type && prev.pos + prev.length === pos) {
+    if (
+      !isCatalog &&
+      prev &&
+      !prev.isCatalog &&
+      prev.type === type &&
+      prev.pos + prev.length === pos
+    ) {
       prev.length += length;
     } else {
-      ops.push({ type, pos, length });
+      ops.push({ type, pos, length, isCatalog });
     }
-    if (type === DATA)
+    if (type === DATA && !isCatalog)
       assert(ops.at(-1).length <= MAX_RESYNC, "Oversized literal");
   }
 
@@ -130,7 +152,7 @@ function generate(source, target) {
   diff(0, 0, before.start, after.start);
   const metadataBytes = inserted;
   assert.equal(
-    before.entries.size,
+    before.entries.size + (catalog ? 1 : 0),
     after.entries.size,
     "Packed file count changed",
   );
@@ -138,6 +160,17 @@ function generate(source, target) {
   // path, but emit a shared byte range only once, in its destination order.
   const ranges = new Map();
   for (const [name, dest] of after.entries) {
+    if (name === CATALOG && catalog) {
+      assert(
+        !ranges.has(dest.offset) &&
+          dest.size === catalogSize &&
+          target.subarray(dest.offset, dest.offset + dest.size).equals(catalog),
+        "Catalog mismatch",
+      );
+      ranges.set(dest.offset, { dest, isCatalog: true });
+      changed.push(name);
+      continue;
+    }
     const src = before.entries.get(name);
     assert(src, "Unexpected target file: " + name);
     const same =
@@ -158,6 +191,7 @@ function generate(source, target) {
     }
     if (!dest.size) continue;
     const previous = ranges.get(dest.offset);
+    assert(!previous?.isCatalog, "Catalog alias");
     if (previous)
       assert.equal(
         previous.dest.size,
@@ -167,11 +201,12 @@ function generate(source, target) {
     if (!previous || same) ranges.set(dest.offset, { src, dest, same });
   }
   let next = after.start;
-  for (const { src, dest, same } of [...ranges.values()].sort(
+  for (const { src, dest, same, isCatalog } of [...ranges.values()].sort(
     (a, b) => a.dest.offset - b.dest.offset,
   )) {
     assert.equal(dest.offset, next, "Unaccounted bytes in localized archive");
-    if (same) emit(COPY, src.offset, src.size);
+    if (isCatalog) emit(DATA, dest.offset, dest.size, true);
+    else if (same) emit(COPY, src.offset, src.size);
     else
       diff(
         src.offset,
@@ -209,7 +244,8 @@ function generate(source, target) {
       dataCount,
       copiedBytes: target.length - inserted,
       metadataBytes,
-      uiLiteralBytes: inserted - metadataBytes,
+      uiLiteralBytes: inserted - metadataBytes - catalogSize,
+      catalogBytes: catalogSize,
       longestLiteral,
       changed,
     },

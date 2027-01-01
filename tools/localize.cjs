@@ -1,11 +1,7 @@
 const parser = require("@babel/parser");
+const { manifest } = require("../runtime/language.cjs");
+const { createTargets } = require("./ui-targets.cjs");
 const dict = require("../locales/zh-CN.json");
-const base = require("../locales/main.zh-CN.json");
-for (let [k, v] of Object.entries(base)) dict[k] ??= v;
-for (let i = 1; i < 10; i++) {
-  dict["Go to session " + i] = "转到会话 " + i;
-  dict["Go to tab " + i] = "转到标签页 " + i;
-}
 const ui =
   /^(title|heading|description|subtitle|name|label|category|aria-label|tooltip|displayName|placeholder|helpText|unavailableHint|detail|hint|message|ariaLabel|toolsLabel|titleText|buttonLabel|help|pendingLabel|emptyLabel|labelText|accessibleTitle|accessibleAction|liveVerb|doneVerb|featureName|statusLabel|statusNote|listTitle|fitLabel|shortLabel|subline|searchPlaceholder|inputAriaLabel|errorTitle|alt|children)$/;
 const ph = "$" + "{…}";
@@ -14,45 +10,29 @@ const missed = new Set();
 function get(dict, key) {
   return Object.hasOwn(dict, key) ? dict[key] : null;
 }
-function localizeJson(str) {
-  let ob;
-  try {
-    ob = JSON.parse(str);
-  } catch {
-    return str;
-  }
-  function walk(node) {
-    if (!node || typeof node !== "object") return;
-    for (const [k, v] of Object.entries(node)) {
-      if (typeof v === "string" && ui.test(k) && get(dict, v)) {
-        node[k] = dict[v];
-        report.push(["manifest", v, dict[v]]);
-      } else walk(v);
-    }
-  }
-  walk(ob);
-  return JSON.stringify(ob);
+function editOnce(s, a, b) {
+  if (s.split(a).length !== 2) throw Error("Version guard: " + a);
+  return s.replace(a, () => b);
 }
-function transform(s, main = false) {
+
+function transform(s, main = false, { requireTargets = false } = {}) {
+  const targets = createTargets();
   const src = parser.parse(s, { sourceType: "module" }),
     changes = [],
     stack = [];
-  function change(n, zh) {
-    if (n.type === "StringLiteral")
-      changes.push([n.start, n.end, JSON.stringify(zh)]);
-    else {
-      let texts = zh.split(ph);
-      if (texts.length !== n.quasis.length) throw Error(zh);
-      for (let i = 0; i < texts.length; i++)
-        changes.push([
-          n.quasis[i].start,
-          n.quasis[i].end,
-          texts[i]
-            .replaceAll("\\", "\\\\")
-            .replaceAll("\x60", "\\\x60")
-            .replaceAll("$" + "{", "\\$" + "{"),
-        ]);
+  function change(n, key) {
+    const id = JSON.stringify(key);
+    if (n.type === "StringLiteral" || !n.expressions.length) {
+      changes.push([n.start, n.end, "__kl(" + id + ")"]);
+      return;
     }
+    // Replace only quasi text, never the expressions themselves. Keep the
+    // original left-to-right evaluation, coercion and possible nested labels.
+    const q = n.quasis;
+    changes.push([n.start, q[0].end, "__kl(" + id + ",`"]);
+    for (let j = 1; j < q.length - 1; j++)
+      changes.push([q[j].start, q[j].end, "`,`"]);
+    changes.push([q.at(-1).start, n.end, "`)"]);
   }
   function translate(n) {
     let tpl = n.type === "TemplateLiteral";
@@ -64,7 +44,11 @@ function transform(s, main = false) {
     let ctx = s.slice(Math.max(0, pos - 85), pos),
       key = kind === "ObjectProperty" ? par.key.name || par.key.value : "";
     if (ctx.endsWith("JSON.parse(") && str.startsWith('{"extensions":')) {
-      change(n, localizeJson(str));
+      manifest(str, (k) => {
+        if (get(dict, k)) report.push(["manifest", k, dict[k]]);
+        return k;
+      });
+      changes.push([n.start - "JSON.parse(".length, n.start, "__klManifest("]);
       return;
     }
     if (
@@ -78,36 +62,44 @@ function transform(s, main = false) {
       return;
     const inChildren =
       kind === "ArrayExpression" && stack.at(-2)?.key?.name === "children";
-    const menu = ctx.endsWith("=r(") && pos > 5148000 && pos < 5151000;
+    const menu = ctx.endsWith("=r(") && pos > 5599300 && pos < 5600300;
+    const context =
+      str === "View" && (menu || main)
+        ? "menu"
+        : str === "Read" && key === "doneVerb"
+          ? "done"
+          : str === "Reading" && key === "liveVerb"
+            ? "live"
+            : "";
+    const msg = context ? context + "\u0004" + str : str;
     const labels = ui.test(key);
     if (main) {
-      let tr = get(base, str) || get(dict, str);
+      let tr = get(dict, msg);
       if (
         tr &&
-        !tpl &&
         ((labels && key !== "name") ||
+          ((kind === "ConditionalExpression" || kind === "LogicalExpression") &&
+            /^(message|detail|title|description|category)$/.test(
+              stack.at(-2)?.key?.name,
+            )) ||
           /buttons: \[[^\]]*$|filters: \[\{ name: $|^.+(?:message|buttons|detail): [^;]{1,50} ?[?:] $/.test(
             ctx,
           ))
       ) {
-        change(n, tr);
-        report.push(["main", str, tr]);
+        change(n, msg);
+        report.push(["main", msg, tr]);
       }
       return;
     }
-    let tr = get(dict, str);
+    let tr = get(dict, msg);
     if (!tpl && !labels && !str.includes("text-sm")) return;
     if (
-      (pos < 178000 && !(pos >= 155300 && pos < 157000 && labels)) ||
+      (pos < 178000 && !(pos >= 152500 && pos < 154800 && labels)) ||
       /^\s*(?:className|id|action|type|method|role|status|mode|key|protocol|command|event|kind|scope|testId|api|code|language|content|prompt|model|url|href|path|icon|shortcut|example|input|defaultValue|keybinding|channel|format|valueFrom|variant|data-.*|reason)$/i.test(
         key,
       )
     )
       return;
-    if (str === "View" && [2086895, 5149808, 5478569, 5479984].includes(pos))
-      tr = menu ? "视图" : "查看";
-    if (str === "Read" && key === "doneVerb") tr = "已读取";
-    if (str === "Reading" && key === "liveVerb") tr = "正在读取";
     if (
       (str === "Command" && key === "name") ||
       str === "No message is being spoken" ||
@@ -126,8 +118,12 @@ function transform(s, main = false) {
       !["Free", "All workspaces", ph + " tokens"].includes(str)
     )
       return;
-    if (str === "Archived" && kind === "BinaryExpression")
-      tr = get(dict, "Archived");
+    if (
+      str === "Archived" &&
+      kind === "BinaryExpression" &&
+      !/===|!==/.test(ctx)
+    )
+      return;
     if (!tr) {
       if (
         (labels || inChildren) &&
@@ -196,13 +192,12 @@ function transform(s, main = false) {
       !inChildren
     )
       return;
-    if (str === "View" && menu) tr = "视图";
-    if (str === "Commit & push") tr = "提交并推送";
-    change(n, tr);
-    report.push([pos, str, tr]);
+    change(n, msg);
+    report.push([pos, msg, tr]);
   }
   function visit(n) {
     if (!n || !n.type) return;
+    if (!main) targets.observe(n, stack);
     if (n.type === "TemplateLiteral" || n.type === "StringLiteral")
       translate(n);
     stack.push(n);
@@ -217,6 +212,12 @@ function transform(s, main = false) {
     stack.pop();
   }
   visit(src.program);
+  if (!main)
+    targets.finish(requireTargets, (node, key) => {
+      if (!get(dict, key)) throw Error("Missing UI translation key: " + key);
+      change(node, key);
+      report.push([node.start, key, dict[key]]);
+    });
   changes.sort((a, b) => a[0] - b[0]);
   let out = [],
     last = 0;
@@ -227,48 +228,32 @@ function transform(s, main = false) {
   }
   out.push(s.slice(last));
   s = out.join("");
-  if (!main) {
-    s = s
-      .replace(
-        "今天想做些什么 · \x60,(0,$.jsx)(\x60span\x60,{children:i.name}),\x60?",
-        "今天想在 \x60,(0,$.jsx)(\x60span\x60,{children:i.name}),\x60 做些什么？",
-      )
-      .replace(
-        "\x60$" +
-          "{n} tool $" +
-          "{n===1?\x60step\x60:\x60steps\x60} hidden\x60",
-        "\x60已隐藏 $" + "{n} 个工具步骤\x60",
-      )
-      .replace(
-        "You’re signed in. The agent can use \x60,n,\x60 again.",
-        "已登录。智能体可再次使用 \x60,n,\x60。",
-      )
-      .replace(
-        "You chose not to sign in, so the agent won’t use \x60,n,\x60 until you do.",
-        "你选择了暂不登录，登录前智能体不会使用 \x60,n,\x60。",
-      );
-  } else {
-    function edit(a, b) {
-      if (s.split(a).length !== 2) throw Error("Version guard " + a);
-      s = s.replace(a, () => b);
-    }
-    edit('stable: "Kilo Desktop"', 'stable: "Kilo Desktop ZH"');
-    edit('stable: "Kilo"', 'stable: "Kilo 中文版"');
-    edit(
-      "windowsAppUserModelId: \x60com.squirrel.$" + "{i}.$" + "{r}\x60",
-      'windowsAppUserModelId: "Local.Kilo.ZH.103"',
+  if (main) {
+    s = editOnce(s, 'stable: "Kilo Desktop"', 'stable: "Kilo Desktop Intl"');
+    s = editOnce(s, 'stable: "Kilo"', 'stable: "Kilo Multilingual"');
+    s = editOnce(
+      s,
+      "windowsAppUserModelId: `com.squirrel.${i}.${r}`",
+      'windowsAppUserModelId: "Local.Kilo.Multilingual"',
     );
-    edit(
-      "this.#e.setAsDefaultProtocolClient(t);",
-      "/* standalone build: preserve the official client URL association */",
+    s = editOnce(
+      s,
+      "this.#e.setAsDefaultProtocolClient(n);",
+      "/* Keep the official URL association. */",
     );
-    edit(
-      "let t = this.#b(e.track);",
-      'let t = "本地中文构建不自动更新。请单独更新官方原版。";',
+    s = editOnce(
+      s,
+      "let t = this.#C(e.track);",
+      'let t = __kl("This community build does not update automatically.");',
+    );
+    s = editOnce(
+      s,
+      "additionalArguments: [...n?.webPreferences?.additionalArguments ?? []]",
+      "additionalArguments: [...n?.webPreferences?.additionalArguments ?? [], __klState.args]",
     );
   }
   parser.parse(s, { sourceType: "module" });
   return s;
 }
 
-module.exports = { transform, report, missed };
+module.exports = { transform, report, missed, editOnce };

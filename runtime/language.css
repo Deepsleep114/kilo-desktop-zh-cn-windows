@@ -1,0 +1,85 @@
+header:has([data-qa-id="onboarding-language"]) {
+  padding-right: calc(150px + 0.75rem) !important;
+  padding-left: 1rem !important;
+  justify-content: space-between !important;
+  gap: 0.5rem;
+}
+.kilo-language,
+.kilo-language-actions {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  min-width: 0;
+  pointer-events: auto;
+}
+.kilo-language {
+  justify-content: space-between;
+}
+.kilo-language-copy {
+  flex: 1 1 15rem;
+}
+.kilo-language-copy [role="status"] {
+  font-size: 0.86em;
+  line-height: 1.5;
+  margin-top: 0.22rem;
+}
+.kilo-language-select,
+.kilo-restart {
+  border: 1px solid var(--border, #7777);
+  border-radius: 0.45rem;
+  background-color: var(--background);
+  color: var(--foreground);
+  padding: 0.28rem 0.5rem;
+  font: inherit;
+  cursor: pointer;
+  min-height: 2rem;
+  max-width: 100%;
+  -webkit-app-region: no-drag;
+}
+.kilo-language-select {
+  min-width: 11.5rem;
+  appearance: auto;
+}
+.kilo-language-select option {
+  color: var(--foreground);
+  background: var(--background);
+}
+.kilo-language.compact {
+  font-size: max(12px, 0.95em);
+}
+.compact .kilo-language-select {
+  min-width: 9rem;
+  max-width: 13rem;
+}
+.kilo-language-select:hover,
+.kilo-restart:hover {
+  background-color: var(--muted);
+}
+.kilo-language-select:focus-visible,
+.kilo-restart:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+.kilo-restart {
+  background-color: var(--secondary);
+  font-weight: 500;
+}
+@media (max-width: 780px) {
+  .compact .kilo-language-actions {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+  }
+  .compact .kilo-language-select {
+    min-width: 5rem;
+    max-width: 8rem;
+  }
+  .compact .kilo-language-actions svg {
+    display: none;
+  }
+  .compact .kilo-restart {
+    font-size: 12px;
+    line-height: 1.1;
+  }
+}

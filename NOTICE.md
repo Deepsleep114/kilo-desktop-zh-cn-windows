@@ -1,15 +1,13 @@
-# 许可与来源
+# 来源和许可 / Notices
 
-本项目是面向 Windows x64 的非官方简体中文增量补丁，与 Anaconda、Kilo 团队没有隶属或背书关系。Kilo、Kilo Desktop 名称仅用于说明兼容性。
+Kilo Desktop Multilingual is an unofficial Windows x64 localization of Kilo Desktop 1.0.4. It is not endorsed by Anaconda or the Kilo team. Kilo and Kilo Desktop identify the compatible application. The installer contains a language patch and a separate Electron runtime. Supply an unmodified official local installation or the matching x64 package obtained directly from Kilo. The installer does not include the original Kilo archive, login information or model access.
 
-## Kilo Desktop
+本项目是 Kilo Desktop 1.0.4 的非官方 Windows x64 多语言补丁。安装器仅携带增量数据、运行环境、词典和校验清单。原版文件由用户在本机提供，可选官方安装目录或官方 x64 软件包。请保留随附的许可说明，注意原版许可中关于生产使用的要求。
 
-用户须自行取得 [Kilo Desktop 1.0.3](https://github.com/Kilo-Org/kilo-desktop/releases/tag/v1.0.3) 并遵守适用的[服务条款](https://kilo.ai/terms)与[上游许可](licenses/Kilo-Desktop-1.0.3.md)。上游 OCVSAL 1.0 允许修改、测试和发布修改，权利人保留对修改的权利。上游许可要求在生产环境使用其软件须有权利人提供的有效商业协议。
+* [Kilo Desktop 1.0.4](https://github.com/Kilo-Org/kilo-desktop/tree/v1.0.4) · [upstream license](licenses/Kilo-Desktop-1.0.4.md) · [terms](https://kilo.ai/terms). Review the upstream production-use requirements. The patch does not grant additional rights to Kilo Desktop.
+* Some Simplified Chinese messages derive from [aiwenyidemaoqingnian/kilo-desktop-zh-cn](https://github.com/aiwenyidemaoqingnian/kilo-desktop-zh-cn/tree/b575e9f94281220265e630d680209ae67a5fe91c). See [Translations-MIT.txt](licenses/Translations-MIT.txt).
+* The shared UI and VS Code translations from [Kilo-Org/kilocode](https://github.com/Kilo-Org/kilocode/tree/2a36cb33c5299696fd403c19f84bba825760e1da/packages) supplied terminology and matching translations. See [Kilo-Code-MIT.txt](licenses/Kilo-Code-MIT.txt).
+* [Electron 45.8.1](https://github.com/electron/electron/releases/tag/v45.8.1) · [Electron-MIT.txt](licenses/Electron-MIT.txt). Additional third-party notices are available in resources/THIRD_PARTY_NOTICES.txt and resources/LICENSES.chromium.html after installation.
+* Some translations are machine-assisted drafts. Review them in context, especially permissions, destructive actions and credentials. Switch to English to compare original wording. No translation service runs in the installed app.
 
-安装器不含上游完整程序、完整 app.asar、原版安装器、账户或会话。它在本机核对原版文件，复制原版所需资源，应用简体中文差异并生成单独的本地版本。中文构建使用独立桌面配置名称和应用标识，保留原版的协议关联，不使用官方自动更新。它不会改变上游软件的使用许可。第三方组件沿用各自的许可，详见安装后的 resources/THIRD_PARTY_NOTICES.txt 等文件。
-
-## 译文和运行时
-
-- 部分译文来自 [aiwenyidemaoqingnian/kilo-desktop-zh-cn](https://github.com/aiwenyidemaoqingnian/kilo-desktop-zh-cn/tree/b575e9f94281220265e630d680209ae67a5fe91c)，保留其 [MIT 许可与版权声明](licenses/Translations-MIT.txt)。本项目另行适配 Windows 版本，不使用其 macOS 安装程序。
-- 安装器携带由 [Electron 45.7.0](https://github.com/electron/electron/releases/tag/v45.7.0) 构建的 Windows 运行时。详见 [Electron 许可](licenses/Electron-MIT.txt) 和安装目录的 LICENSES.chromium.html。
-- 用于构建的工具及依赖各自适用其许可证。未对项目整体授予 MIT 许可。上游权利和已有第三方许可不受此说明影响。
+Third-party licenses apply to their respective components. This project as a whole is not offered under a blanket MIT license.

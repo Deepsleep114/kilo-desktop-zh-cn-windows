@@ -7,16 +7,22 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace KiloZh
+namespace KiloIntl
 {
     internal static class Engine
     {
         static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        internal static string DefaultSource { get { return Path.Combine(Local, "KiloDesktop", "app-1.0.3"); } }
-        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-ZH-1.0.3-zh.2"); } }
-        const string SourceHash = "138aefab7be3ff66b72afa785ccc3770aa97c9e3ae78d49c7e20e809a8cb7794";
-        const string InvalidSource = "原版资源与官方 Kilo Desktop 1.0.3 Windows x64 不匹配。请选择该版本的原始安装目录。";
-        const string BadPackage = "补丁数据不完整，请从发布页重新下载安装器并核验 SHA-256。";
+        internal const string PackageFile = "c6f20614-KiloDesktop-1.0.4-full.nupkg";
+        internal const string PackageHash = "2c9aaffdd9abf7a288be78ad45b84e83904b91568844e5bfcd6251f6521af069";
+        internal const string SourceHash = "da40d7f5ca126d2087a04211f9ff7df76b0c85e8ba9498ba4774c5b6981e6ad3";
+        internal const long SourceSize = 382410857;
+        internal static string DefaultSource { get {
+            string adjacent=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,PackageFile);
+            return File.Exists(adjacent) ? adjacent : Path.Combine(Local, "KiloDesktop", "app-1.0.4");
+        } }
+        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-Intl-1.0.4-r2"); } }
+        static string InvalidSource { get {return Strings.Get("invalid");} }
+        static string BadPackage { get {return Strings.Get("corrupt");} }
 
         static string Hash(Stream stream)
         {
@@ -114,79 +120,113 @@ namespace KiloZh
                     File.Copy(input, output, false);
                     Check(HashFile(output) == parts[0], InvalidSource + Environment.NewLine + parts[1]);
                     int done = Interlocked.Increment(ref count);
-                    if (done % 100 == 0) progress(40 + 58*done/rows.Length, "复制并核验原版资源  " + done + " / " + rows.Length);
+                    if (done % 100 == 0) progress(40 + 58*done/rows.Length, Strings.Get("copy") + "  " + done + " / " + rows.Length);
                 });
             } catch (AggregateException e) { throw new IOException(e.Flatten().InnerExceptions[0].Message, e); }
         }
-        static string LocalDirectory(string input)
+        internal static string LocalPath(string input)
         {
-            string full = Path.GetFullPath(input);
-            Check(full.Length > 3 && full[1] == ':' && full[2] == '\\', "请选择本机磁盘上的文件夹，不能使用盘符根目录。");
-            return full.TrimEnd('\\');
+            string raw = Environment.ExpandEnvironmentVariables(input.Trim().Trim('"'));
+            Check(raw.Length>3 && Char.IsLetter(raw[0]) && raw[1]==':' && (raw[2]=='\\' || raw[2]=='/'), Strings.Get("path"));
+            string full = Path.GetFullPath(raw).TrimEnd('\\','/');
+            Check(full.Length>3 && full.IndexOf(':',2)<0,Strings.Get("path"));
+            return full;
+        }
+        // The package is verified as a whole before reading any entry. Only allowlisted
+        // resource paths from the signed-off build inventory can leave the archive.
+        static void CopyPackage(ZipArchive package, string stage, string[] rows, Action<int,string> progress)
+        {
+            int done=0;
+            foreach(string row in rows) {
+                string[] parts=row.Split('\t');
+                Check(parts.Length==2 && parts[1].StartsWith("resources/",StringComparison.Ordinal),BadPackage);
+                string dest=Inside(stage,parts[1]);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                using(var data=Entry(package,"lib/net45/"+parts[1]).Open())
+                using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write))
+                    data.CopyTo(output);
+                Check(HashFile(dest)==parts[0],InvalidSource);
+                if(++done%100==0) progress(40+58*done/rows.Length,Strings.Get("copy")+"  "+done+" / "+rows.Length);
+            }
         }
 
-        internal static void Install(string source, string target, Action<int,string> progress)
-        {
-            source = LocalDirectory(source);
-            target = LocalDirectory(target);
-            Check(!Directory.Exists(target) && !File.Exists(target), "目标已存在。请为中文版指定新的目录。");
-            Check(!target.StartsWith(source+"\\", StringComparison.OrdinalIgnoreCase), "请在原版文件夹之外安装中文版。");
-            string input = Inside(source, "resources/app.asar");
-            Check(File.Exists(input) && new FileInfo(input).Length == 384926347, InvalidSource);
-            progress(2, "核验官方 1.0.3 资源…");
-            using (var original = new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read, 131072))
-            {
-                Check(Hash(original) == SourceHash, InvalidSource);
-                progress(7,"检查安装器数据…");
-                using (var bundle = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-                {
-                    Check(bundle != null && Hash(bundle) == BuildInfo.ZipHash, BadPackage);
-                    bundle.Position = 0;
-                    using (var zip = new ZipArchive(bundle, ZipArchiveMode.Read))
-                    {
-                        string[] header = ReadText(zip,"archive.tsv").Trim().Split('\t');
-                        Check(header.Length == 5 && header[0] == SourceHash, BadPackage);
-                        using(var f = Entry(zip,"copy.tsv").Open()) Check(Hash(f) == header[4], BadPackage);
-                        using(var f = Entry(zip,"app.delta").Open()) Check(Hash(f) == header[3], BadPackage);
-                        string parent = Path.GetDirectoryName(target);
-                        string stage = Path.Combine(parent, ".kzh-" + Guid.NewGuid().ToString("N").Substring(0,14));
-                        Check(!Directory.Exists(stage) && !File.Exists(stage), "无法建立临时目录。请重试。");
-                        string[] rows = Rows(zip,"copy.tsv");
-                        foreach(string row in rows)
-                        {
-                            int n = row.Substring(row.IndexOf('\t') + 1).Length;
-                            Check(Math.Max(target.Length, stage.Length)+1+n < 249, "安装路径太长。请改用较短的本地目录。");
+        static void Apply(Stream original, ZipArchive zip, string[] header, string stage, Action<int,string> progress) {
+            Check(original.Length==SourceSize && Hash(original)==SourceHash, InvalidSource);
+            progress(12,Strings.Get("runtime"));
+            Runtime(zip,stage);
+            progress(25,Strings.Get("apply"));
+            Directory.CreateDirectory(Inside(stage,"resources"));
+            string archive=Inside(stage,"resources/app.asar");
+            using (var patch=Entry(zip,"app.delta").Open())
+            using (var output=new FileStream(archive,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072))
+                Rebuild(original,patch,output,Int64.Parse(header[2]));
+            Check(HashFile(archive)==header[1],BadPackage);
+            progress(40,Strings.Get("copy"));
+        }
+
+        internal static void Install(string source,string target,Action<int,string> progress) {
+            source=LocalPath(source);
+            target=LocalPath(target);
+            Check(!Directory.Exists(target)&&!File.Exists(target)&&!target.StartsWith(source+"\\",StringComparison.OrdinalIgnoreCase),Strings.Get("path"));
+            bool packaged=File.Exists(source);
+            string input=packaged ? source : Inside(source,"resources/app.asar");
+            Check(File.Exists(input) && (File.GetAttributes(input)&FileAttributes.ReparsePoint)==0,InvalidSource);
+            progress(2,Strings.Get("verify"));
+            using(var src=new FileStream(input,FileMode.Open,FileAccess.Read,FileShare.Read,131072)) {
+                if(packaged){
+                    Check(src.Length==439768561 && Hash(src)==PackageHash,InvalidSource);
+                    src.Position=0;
+                } else Check(src.Length==SourceSize,InvalidSource);
+                progress(7,Strings.Get("patch"));
+                using(var bundle=Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")) {
+                    Check(bundle!=null && Hash(bundle)==BuildInfo.ZipHash,BadPackage);
+                    bundle.Position=0;
+                    using(var zip=new ZipArchive(bundle,ZipArchiveMode.Read)) {
+                        string[] header=ReadText(zip,"archive.tsv").Trim().Split('\t');
+                        Check(header.Length==5 && header[0]==SourceHash,BadPackage);
+                        using(var f=Entry(zip,"copy.tsv").Open()) Check(Hash(f)==header[4],BadPackage);
+                        using(var f=Entry(zip,"app.delta").Open()) Check(Hash(f)==header[3],BadPackage);
+                        string parent=Path.GetDirectoryName(target);
+                        string stage=Path.Combine(parent,".kintl-"+Guid.NewGuid().ToString("N").Substring(0,14));
+                        Check(!Directory.Exists(stage)&&!File.Exists(stage),Strings.Get("path"));
+                        string[] rows=Rows(zip,"copy.tsv");
+                        Check(rows.Length==11497,BadPackage);
+                        foreach(string row in rows) {
+                            int n=row.Substring(row.IndexOf('\t')+1).Length;
+                            Check(Math.Max(target.Length,stage.Length)+1+n<249,Strings.Get("long"));
                         }
                         Directory.CreateDirectory(stage);
-                        try
-                        {
-                            progress(12,"准备独立的中文运行环境…");
-                            Runtime(zip,stage);
-                            progress(25,"合成简体中文界面…");
-                            Directory.CreateDirectory(Inside(stage,"resources"));
-                            string archive = Inside(stage,"resources/app.asar");
-                            using (var patch = Entry(zip,"app.delta").Open())
-                            using (var output = new FileStream(archive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072))
-                                Rebuild(original,patch,output,Int64.Parse(header[2]));
-                            Check(HashFile(archive) == header[1], BadPackage);
-                            progress(40,"核验依赖文件…");
-                            CopyResources(source,stage,rows,progress);
-                            // Rename only after all checks. Never replace an existing installation.
+                        try {
+                            if(packaged){
+                                using(var package=new ZipArchive(src,ZipArchiveMode.Read,true)) {
+                                    var entry=Entry(package,"lib/net45/resources/app.asar");
+                                    Check(entry.Length==SourceSize,InvalidSource);
+                                    using(var original=new FileStream(Inside(stage,"source.tmp"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,131072,FileOptions.DeleteOnClose)) {
+                                        using(var f=entry.Open()) f.CopyTo(original);
+                                        original.Position=0;
+                                        Apply(original,zip,header,stage,progress);
+                                    }
+                                    CopyPackage(package,stage,rows,progress);
+                                }
+                            } else {
+                                Apply(src,zip,header,stage,progress);
+                                CopyResources(source,stage,rows,progress);
+                            }
+                            using(var file=new StreamWriter(new FileStream(Inside(stage,"initial-language.txt"),FileMode.CreateNew,FileAccess.Write),new UTF8Encoding(false)))
+                                file.WriteLine(Strings.Selected);
                             Directory.Move(stage,target);
                         }
-                        catch
-                        {
-                            // Only this process's unique staging directory can be removed here.
-                            if (Directory.Exists(stage) && Path.GetDirectoryName(stage)==parent &&
-                                Path.GetFileName(stage).StartsWith(".kzh-",StringComparison.Ordinal) &&
-                                (File.GetAttributes(stage) & FileAttributes.ReparsePoint)==0)
-                                try { Directory.Delete(stage,true); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+                        catch {
+                            if(Directory.Exists(stage) && Path.GetDirectoryName(stage)==parent &&
+                               Path.GetFileName(stage).StartsWith(".kintl-",StringComparison.Ordinal) &&
+                               (File.GetAttributes(stage)&FileAttributes.ReparsePoint)==0)
+                                try {Directory.Delete(stage,true);} catch(IOException){} catch(UnauthorizedAccessException){}
                             throw;
                         }
                     }
                 }
             }
-            progress(100,"安装完成");
+            progress(100,Strings.Get("finish"));
         }
     }
 }
