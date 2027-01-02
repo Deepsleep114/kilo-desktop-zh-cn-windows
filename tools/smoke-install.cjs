@@ -21,7 +21,6 @@ assert.equal(
 );
 const packageFile = path.join(cache, version.package);
 assert.equal(source.sha(fs.readFileSync(packageFile)), version.packageSHA256);
-const temp = fs.mkdtempSync(path.join(cache, "qa-"));
 const directory = source.official();
 const sourceApp = path.join(directory, "resources/app.asar");
 function install(src, dst, id, status = 0) {
@@ -53,6 +52,7 @@ function install(src, dst, id, status = 0) {
     "Stage not cleaned up",
   );
 }
+const temp = fs.mkdtempSync(path.join(cache, "qa-"));
 try {
   assert.equal(source.sha(fs.readFileSync(sourceApp)), version.archiveSHA256);
   const a = path.join(temp, "应用 A"),

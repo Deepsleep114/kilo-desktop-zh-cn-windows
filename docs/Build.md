@@ -1,6 +1,6 @@
 # 在 Windows x64 构建多语言版
 
-基线为 [Kilo Desktop v1.0.4](https://github.com/Kilo-Org/kilo-desktop/releases/tag/v1.0.4)。建议使用 Node.js 24.11 或更高的 24.x，本次实测 24.23.0。需要 npm、Windows PowerShell 5.1、.NET Framework 4.8、系统的 curl.exe 和 tar.exe。建议在短路径下构建并预留 10 GB 空间。完整安装回归会再创建两个临时安装目录。
+基线为 [Kilo Desktop v1.0.4](https://github.com/Kilo-Org/kilo-desktop/releases/tag/v1.0.4)。建议使用 Node.js 24.11 或更高的 24.x，本次实测 24.23.0。需要 npm、Windows PowerShell 5.1、.NET Framework 4.8、系统的 curl.exe 和 tar.exe。建议使用短路径（如 `D:\kilo`）并预留 10 GB 空间。安装器要求目标目录及临时目录下的完整文件路径均少于 249 个字符。若安装回归提示路径过长，请将测试副本移到较短的路径再运行。完整安装回归会再创建两个临时安装目录。
 
 ## 构建和验证
 
@@ -21,12 +21,14 @@ npm.cmd run smoke:install
 - `upstream -- --prepare` 只下载和解包固定的官方 1.0.4 x64 原包到 `.cache/x64/lib/net45`，不会运行安装器。已有干净官方目录时也可以直接设置 `$env:KILO_SOURCE`，其优先级高于缓存和默认原版安装目录。双路径安装回归需要准备原包。
 - `test` 包含词典校验、模板求值、Electron 通信、重启确认、增量数据、快捷方式、安装器布局和版本检测。设置 `$env:KILO_SCREENSHOTS='.cache/screens'` 可导出各语言安装器截图，截图采用示例目录。
 - `build` 首次使用官方 [Electron 45.8.1 Windows x64](https://github.com/electron/electron/releases/download/v45.8.1/electron-v45.8.1-win32-x64.zip) 时先下载并验证。也可将已核验的 `electron-v45.8.1-win32-x64.zip` 放在 `.cache`。版本与 [Kilo 1.0.4 锁文件](https://github.com/Kilo-Org/kilo-desktop/blob/v1.0.4/pnpm-lock.yaml) 一致。
-- `package` 生成 `dist/r2/Kilo-Desktop-Multilingual-1.0.4-r2-win-x64-Setup.exe` 和 `dist/r2/SHA256SUMS.txt`。每次修改翻译、脚本、运行环境或许可后先重新运行 `build`。编译时间和环境可能使安装器哈希不同。
+- `package` 生成 `dist/r3/Kilo-Desktop-Multilingual-1.0.4-r3-win-x64-Setup.exe` 和 `dist/r3/SHA256SUMS.txt`。每次修改翻译、脚本、运行环境或许可后先重新运行 `build`。编译时间和环境可能使安装器哈希不同。
 - `smoke:install` 校验真实的安装包，覆盖错误原包、错误语言、嵌套目标、资源缺失回滚、中文和空格路径、现存目录保护、从原包及目录安装。测试不启动应用，不创建系统快捷方式。测试后的独立临时目录会自动移除。
 
-## 分开保存 R1 和 R2
+## 分开保存各版构建
 
-本版通过 `.cache/current-1.0.4-intl.2.txt` 定位最近的 R2 构建，使用 `dist/r2/` 作为独立打包输出目录。旧版 `.cache/current.txt` 和 `dist/SHA256SUMS.txt` 不参与 R2 的打包与校验。`package` 和 `smoke:install` 核对版本、构建输入及安装数据摘要。若报告缺少指针或输入已变化，请从 `build` 重新运行。不要手工改指针。
+R3 通过 `.cache/current-1.0.4-intl.3.txt` 定位最近一次成功的构建，打包输出位于 `dist/r3/`。R1 的 `.cache/current.txt` 和 R2 的 `.cache/current-1.0.4-intl.2.txt` 均不会用于 R3 打包。构建成功后才会更新本版指针。
+
+`package` 和 `smoke:install` 核对版本、构建输入及安装数据摘要。若缺少指针或输入已变化，请从 `build` 重新运行。不要手工改指针。打包时使用独立的临时 ZIP，逐项核对后才会正式写入 `payload.zip`。
 
 `upstream -- --prepare` 使用 Windows 系统目录中的 bsdtar，先核对原包和临时解压出的归档，再启用新目录。两个 shell 比对时务必使用两个未预置 `.cache/x64` 的独立副本，已有解包缓存会跳过解压。
 
@@ -44,9 +46,9 @@ npm.cmd run smoke:install
 ## 安装器命令行
 
 ```powershell
-$setup = (Resolve-Path '.\dist\r2\Kilo-Desktop-Multilingual-1.0.4-r2-win-x64-Setup.exe').Path
+$setup = (Resolve-Path '.\dist\r3\Kilo-Desktop-Multilingual-1.0.4-r3-win-x64-Setup.exe').Path
 $src = (Resolve-Path '.\.cache\c6f20614-KiloDesktop-1.0.4-full.nupkg').Path
-$target = Join-Path $env:LOCALAPPDATA 'Programs\Kilo-Intl-1.0.4-r2'
+$target = Join-Path $env:LOCALAPPDATA 'Programs\Kilo-Intl-1.0.4-r3'
 & $setup --install $src $target fr-FR | Out-Host
 $LASTEXITCODE
 ```

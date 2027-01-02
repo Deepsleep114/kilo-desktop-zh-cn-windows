@@ -4,8 +4,8 @@ using System.Windows.Forms;
 [assembly:AssemblyTitle("Kilo Desktop Multilingual (Community)")]
 [assembly:AssemblyDescription("Kilo Desktop Multilingual Setup for Windows x64")]
 [assembly:AssemblyProduct("Kilo Desktop Multilingual")]
-[assembly:AssemblyVersion("1.0.4.2")]
-[assembly:AssemblyFileVersion("1.0.4.2")]
+[assembly:AssemblyVersion("1.0.4.3")]
+[assembly:AssemblyFileVersion("1.0.4.3")]
 namespace KiloIntl
 {
     internal static class Program

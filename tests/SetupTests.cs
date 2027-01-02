@@ -30,7 +30,7 @@ namespace KiloIntl
             using(var window=new SetupWindow(new Shortcuts("unused","unused"))) {
                 foreach(Control control in window.Controls) {
                     var box=control as TextBox;
-                    if(box!=null)box.Text = box.Text.EndsWith("app-1.0.4") ? @"C:\Apps\KiloDesktop\app-1.0.4" : @"C:\Apps\Kilo-Intl-1.0.4-r2";
+                    if(box!=null)box.Text = box.Text.EndsWith("app-1.0.4") ? @"C:\Apps\KiloDesktop\app-1.0.4" : Path.Combine(@"C:\Apps", Path.GetFileName(Engine.DefaultTarget));
                 }
                 window.StartPosition=FormStartPosition.Manual;
                 window.Location=new Point(-12000,-12000);

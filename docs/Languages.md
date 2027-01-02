@@ -1,6 +1,6 @@
 # Language quick start · 语言切换速查
 
-[Installation](../README.md#install-r2) · [安装说明](Chinese.md) · [Translations](Translations.md)
+[Installation](../README.md#install-r3) · [安装说明](Chinese.md) · [Translations](Translations.md)
 
 <a id="en"></a>
 ### English

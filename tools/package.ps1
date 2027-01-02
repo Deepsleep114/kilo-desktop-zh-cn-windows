@@ -16,45 +16,59 @@ if ($buildName -notmatch '^build-[A-Za-z0-9]{6}$' -or $plan.dest -notmatch '^dis
 $build = (Resolve-Path -LiteralPath ".cache\$buildName").Path
 $payload = Join-Path $build 'payload'
 $zip = Join-Path $build 'payload.zip'
-if (-not (Test-Path -LiteralPath $zip)) {
-    $stream = [IO.File]::Open($zip+'.part',[IO.FileMode]::CreateNew)
-    try {
-        $archive = New-Object System.IO.Compression.ZipArchive($stream,[IO.Compression.ZipArchiveMode]::Create)
-        try {
-            foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName) {
-                $name = $file.FullName.Substring($payload.Length + 1).Replace('\','/')
-                if ($name -notmatch '^(runtime/|app\.delta$|copy\.tsv$|archive\.tsv$|runtime\.tsv$)' -or $name -match '\.asar|(^|/)resources/|(^|/)\.env') { throw "Unexpected file: $name" }
-                $entry = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
-                $entry.LastWriteTime = [DateTimeOffset]::Parse('2026-12-18T00:00:00+00:00')
-                $inputStream = $file.OpenRead()
-                $outputStream = $entry.Open()
-                try { $inputStream.CopyTo($outputStream) }
-                finally { $inputStream.Dispose(); $outputStream.Dispose() }
-            }
-        } finally { $archive.Dispose() }
-    } finally { $stream.Dispose() }
-    [IO.File]::Move($zip+'.part',$zip)
-}
-# Check the actual ZIP too, including any ZIP left by an earlier run.
-$pending = @{}
-foreach ($file in Get-ChildItem -LiteralPath $payload -File -Recurse -Force) {
-    $name = $file.FullName.Substring($payload.Length + 1).Replace('\','/')
-    $pending[$name] = $file.FullName
-}
-$readBack = [IO.Compression.ZipFile]::OpenRead($zip)
-try {
-    foreach ($entry in $readBack.Entries) {
-        $name = $entry.FullName
-        if (-not $pending.ContainsKey($name)) { throw "Unexpected or duplicate ZIP entry: $name" }
-        $sha = [Security.Cryptography.SHA256]::Create()
-        $data = $entry.Open()
-        try { $digest = [BitConverter]::ToString($sha.ComputeHash($data)).Replace('-', '').ToLowerInvariant() }
-        finally { $data.Dispose(); $sha.Dispose() }
-        if ($digest -ne (Get-InstallerDigest $pending[$name])) { throw "Stale ZIP content: $name" }
-        $pending.Remove($name)
+function Confirm-InstallerPayload([string]$ArchivePath, [string]$PayloadPath) {
+    $pending = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $PayloadPath -File -Recurse -Force) {
+        $name = $file.FullName.Substring($PayloadPath.Length + 1).Replace('\','/')
+        $pending[$name] = $file.FullName
     }
-    if ($pending.Count -ne 0) { throw 'Incomplete payload.zip. Rebuild before packaging.' }
-} finally { $readBack.Dispose() }
+    $readBack = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $readBack.Entries) {
+            $name = $entry.FullName
+            if (-not $pending.ContainsKey($name)) { throw "Unexpected or duplicate ZIP entry: $name" }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+                $data = $entry.Open()
+                try { $digest = [BitConverter]::ToString($sha.ComputeHash($data)).Replace('-', '').ToLowerInvariant() }
+                finally { $data.Dispose() }
+            } finally { $sha.Dispose() }
+            if ($digest -ne (Get-InstallerDigest $pending[$name])) { throw "Stale ZIP content: $name" }
+            $pending.Remove($name)
+        }
+        if ($pending.Count -ne 0) { throw 'Incomplete payload.zip. Rebuild before packaging.' }
+    } finally { $readBack.Dispose() }
+}
+if (Test-Path -LiteralPath $zip) {
+    Confirm-InstallerPayload $zip $payload
+} else {
+    # Never remove a partial archive owned by another packaging process.
+    $part = $zip + "." + [Guid]::NewGuid().ToString("N") + ".part"
+    $stream = [IO.File]::Open($part, [IO.FileMode]::CreateNew)
+    try {
+        try {
+            $archive = New-Object System.IO.Compression.ZipArchive($stream,[IO.Compression.ZipArchiveMode]::Create)
+            try {
+                foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName) {
+                    $name = $file.FullName.Substring($payload.Length + 1).Replace('\','/')
+                    if ($name -notmatch '^(runtime/|app\.delta$|copy\.tsv$|archive\.tsv$|runtime\.tsv$)' -or $name -match '\.asar|(^|/)resources/|(^|/)\.env') { throw "Unexpected file: $name" }
+                    $entry = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+                    $entry.LastWriteTime = [DateTimeOffset]::Parse('2026-12-18T00:00:00+00:00')
+                    $inputStream = $file.OpenRead()
+                    try {
+                        $outputStream = $entry.Open()
+                        try { $inputStream.CopyTo($outputStream) }
+                        finally { $outputStream.Dispose() }
+                    } finally { $inputStream.Dispose() }
+                }
+            } finally { $archive.Dispose() }
+        } finally { $stream.Dispose() }
+        Confirm-InstallerPayload $part $payload
+        [IO.File]::Move($part, $zip)
+    } finally {
+        if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
+    }
+}
 $hash = Get-InstallerDigest $zip
 $manifest = Join-Path $build 'BuildInfo.cs'
 Set-Content -LiteralPath $manifest -Encoding Ascii -Value ('namespace KiloIntl { internal static class BuildInfo { internal const string ZipHash = "'+$hash+'"; } }')

@@ -57,32 +57,34 @@ function fetchOriginal() {
   if (!fs.existsSync(archive)) {
     const tmp = fs.mkdtempSync(path.join(root, "fetch-")),
       file = path.join(tmp, "package.part");
-    execFileSync(
-      "curl.exe",
-      [
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--retry",
-        "3",
-        "--max-time",
-        "1800",
-        "-o",
-        file,
-        download,
-      ],
-      { stdio: "inherit" },
-    );
-    assert.equal(
-      sha(fs.readFileSync(file)),
-      version.packageSHA256,
-      "Unexpected official package SHA-256",
-    );
-    fs.copyFileSync(file, archive, fs.constants.COPYFILE_EXCL);
-    fs.unlinkSync(file);
-    fs.rmdirSync(tmp);
+    try {
+      execFileSync(
+        "curl.exe",
+        [
+          "-fsSL",
+          "--proto",
+          "=https",
+          "--proto-redir",
+          "=https",
+          "--retry",
+          "3",
+          "--max-time",
+          "1800",
+          "-o",
+          file,
+          download,
+        ],
+        { stdio: "inherit" },
+      );
+      assert.equal(
+        sha(fs.readFileSync(file)),
+        version.packageSHA256,
+        "Unexpected official package SHA-256",
+      );
+      fs.copyFileSync(file, archive, fs.constants.COPYFILE_EXCL);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 4 });
+    }
   }
   assert.equal(
     sha(fs.readFileSync(archive)),

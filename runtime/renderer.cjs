@@ -12,6 +12,14 @@ function makePicker(React, jsx, catalog, bridge) {
     const [selected, setSelected] = React.useState(next);
     const [busy, setBusy] = React.useState(false);
     const [failed, setFailed] = React.useState(false);
+    React.useEffect(
+      () =>
+        bridge?.watchSelection?.((code) => {
+          next = code;
+          setSelected(code);
+        }),
+      [],
+    );
     const id = selected === "auto" ? bridge.system : selected;
     const changed = active !== id;
     const now = languages[active],
@@ -22,8 +30,11 @@ function makePicker(React, jsx, catalog, bridge) {
       try {
         if (!(await bridge.select(code))) throw Error();
         setFailed(false);
-        next = code;
-        setSelected(code);
+        // A late save acknowledgement must not replace a newer selection.
+        if (!bridge.watchSelection) {
+          next = code;
+          setSelected(code);
+        }
       } catch {
         setFailed(true);
       } finally {

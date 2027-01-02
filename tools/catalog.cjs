@@ -37,12 +37,16 @@ function validate(id, records, strict = true) {
           !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\uFFFD]/u.test(text),
         id + " invalid string: " + (form ? key + " [" + form + "]" : key),
       );
+      // Keep the kana block as well as script properties: punctuation like ・ is Common.
       if (!id.startsWith("zh-") && id !== "ja-JP")
-        assert(!/[一-龥぀-ヿ]/u.test(text), id + " mixed scripts: " + key);
+        assert(
+          !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3040-\u30ff]/u.test(text),
+          label + " mixed scripts",
+        );
       if (id !== "ru-RU")
-        assert(!/[а-яА-ЯёЁ]/u.test(text), id + " mixed Cyrillic: " + key);
+        assert(!/\p{Script=Cyrillic}/u.test(text), label + " mixed Cyrillic");
       if (id !== "ko-KR")
-        assert(!/[가-힣]/u.test(text), id + " mixed Hangul: " + key);
+        assert(!/\p{Script=Hangul}/u.test(text), label + " mixed Hangul");
       if (id === "ru-RU") {
         const mixedWord = text.match(/\p{Script=Cyrillic}\p{Script=Latin}|\p{Script=Latin}\p{Script=Cyrillic}/u);
         assert(

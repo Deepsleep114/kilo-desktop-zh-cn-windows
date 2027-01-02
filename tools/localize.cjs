@@ -5,8 +5,15 @@ const dict = require("../locales/zh-CN.json");
 const ui =
   /^(title|heading|description|subtitle|name|label|category|aria-label|tooltip|displayName|placeholder|helpText|unavailableHint|detail|hint|message|ariaLabel|toolsLabel|titleText|buttonLabel|help|pendingLabel|emptyLabel|labelText|accessibleTitle|accessibleAction|liveVerb|doneVerb|featureName|statusLabel|statusNote|listTitle|fitLabel|shortLabel|subline|searchPlaceholder|inputAriaLabel|errorTitle|alt|children)$/;
 const ph = "$" + "{…}";
-const report = [];
-const missed = new Set();
+// These messages are assembled as an array, then rendered in the Conda
+// permission summary. Other push() calls must keep their original data.
+const condaWarnings = new Set([
+  "Unknown channel: " + ph,
+  "Non-default package source: " + ph,
+  "Removes the entire environment and all of its packages. This is irreversible — review carefully before allowing.",
+  "Updates all packages in the environment; this can break it.",
+  "Takes highest priority over your existing channels.",
+]);
 function get(dict, key) {
   return Object.hasOwn(dict, key) ? dict[key] : null;
 }
@@ -15,7 +22,7 @@ function editOnce(s, a, b) {
   return s.replace(a, () => b);
 }
 
-function transform(s, main = false, { requireTargets = false } = {}) {
+function transform(s, main = false, { requireTargets = false, report, missed } = {}) {
   const targets = createTargets();
   const src = parser.parse(s, { sourceType: "module" }),
     changes = [],
@@ -45,7 +52,7 @@ function transform(s, main = false, { requireTargets = false } = {}) {
       key = kind === "ObjectProperty" ? par.key.name || par.key.value : "";
     if (ctx.endsWith("JSON.parse(") && str.startsWith('{"extensions":')) {
       manifest(str, (k) => {
-        if (get(dict, k)) report.push(["manifest", k, dict[k]]);
+        if (get(dict, k)) report?.push(["manifest", k, dict[k]]);
         return k;
       });
       changes.push([n.start - "JSON.parse(".length, n.start, "__klManifest("]);
@@ -87,7 +94,7 @@ function transform(s, main = false, { requireTargets = false } = {}) {
           ))
       ) {
         change(n, msg);
-        report.push(["main", msg, tr]);
+        report?.push(["main", msg, tr]);
       }
       return;
     }
@@ -130,7 +137,7 @@ function transform(s, main = false, { requireTargets = false } = {}) {
         /^[A-Z][a-z]+(?: [A-Za-z]{2,})/.test(str) &&
         str.length < 180
       )
-        missed.add(str);
+        missed?.add(str);
       return;
     }
     if (
@@ -151,10 +158,17 @@ function transform(s, main = false, { requireTargets = false } = {}) {
       kind === "NewExpression"
     ) {
       if (
-        /(?:\.includes|\.startsWith|\.endsWith|\.indexOf|\.has|\.get|\.set|\.push|\.replace|\.notify|\.split|\.match|\.warn|\.info|\.log|\.debug|\.track|\.filter|\.startsWith|\.emit)\($/.test(
+        /(?:\.includes|\.startsWith|\.endsWith|\.indexOf|\.has|\.get|\.set|\.push|\.replace|\.notify|\.split|\.match|\.warn|\.info|\.log|\.debug|\.track|\.filter|\.emit)\($/.test(
           ctx,
         ) &&
-        str !== "this channel"
+        str !== "this channel" &&
+        !(
+          ctx.endsWith(".push(") &&
+          condaWarnings.has(str) &&
+          stack.some(
+            (p) => p.type === "ObjectProperty" && p.key.name === "PermissionDetail",
+          )
+        )
       )
         return;
       if (
@@ -193,7 +207,7 @@ function transform(s, main = false, { requireTargets = false } = {}) {
     )
       return;
     change(n, msg);
-    report.push([pos, msg, tr]);
+    report?.push([pos, msg, tr]);
   }
   function visit(n) {
     if (!n || !n.type) return;
@@ -216,7 +230,7 @@ function transform(s, main = false, { requireTargets = false } = {}) {
     targets.finish(requireTargets, (node, key) => {
       if (!get(dict, key)) throw Error("Missing UI translation key: " + key);
       change(node, key);
-      report.push([node.start, key, dict[key]]);
+      report?.push([node.start, key, dict[key]]);
     });
   changes.sort((a, b) => a[0] - b[0]);
   let out = [],
@@ -256,4 +270,4 @@ function transform(s, main = false, { requireTargets = false } = {}) {
   return s;
 }
 
-module.exports = { transform, report, missed, editOnce };
+module.exports = { transform, editOnce };

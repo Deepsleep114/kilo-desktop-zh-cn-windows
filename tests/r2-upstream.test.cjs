@@ -41,6 +41,7 @@ function fixture(t) {
   function run({
     digest = sha(data),
     pkg = sha(fs.readFileSync(archive)),
+    download,
   } = {}) {
     const cfg = {
       package: "package.zip",
@@ -55,7 +56,30 @@ function fixture(t) {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"),
     );
-    const r = spawnSync(process.execPath, ["tools/upstream.cjs", "--prepare"], {
+    const args = ["tools/upstream.cjs", "--prepare"];
+    if (download) {
+      // Intercept curl in this child only. Extraction still uses real bsdtar.
+      fs.renameSync(archive, path.join(root, "fixture.zip"));
+      fs.writeFileSync(
+        path.join(root, "fake-curl.cjs"),
+        `const fs = require("node:fs");
+         const cp = require("node:child_process"), exec = cp.execFileSync;
+         cp.execFileSync = (cmd, args, opts) => {
+           if (cmd !== "curl.exe") return exec(cmd, args, opts);
+           const file = args[args.indexOf("-o") + 1];
+           if (process.env.SCENARIO === "interrupted") {
+             fs.writeFileSync(file, "partial");
+             throw new Error("interrupted download");
+           }
+           fs.copyFileSync("fixture.zip", file);
+           if (process.env.SCENARIO === "conflict")
+             fs.writeFileSync(".cache/package.zip", "other writer");
+         };`,
+      );
+      args.unshift("--require", "./fake-curl.cjs");
+      env.SCENARIO = download;
+    }
+    const r = spawnSync(process.execPath, args, {
       cwd: root,
       env: { ...env, PATH: shadow },
       encoding: "utf8",
@@ -78,6 +102,39 @@ function fixture(t) {
     data,
     run,
   };
+}
+for (const scenario of ["interrupted", "bad digest", "conflict", "success"]) {
+  win("prepare cleans only its own download folder on " + scenario, (t) => {
+    const f = fixture(t);
+    const other = path.join(f.cache, "fetch-existing");
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, "package.part"), "keep");
+    const r = f.run({
+      download: scenario,
+      pkg: scenario === "bad digest" ? "wrong" : undefined,
+    });
+    assert.equal(r.status, scenario === "success" ? 0 : 1, r.stderr);
+    if (scenario === "interrupted")
+      assert.match(r.stderr, /interrupted download/);
+    if (scenario === "bad digest")
+      assert.match(r.stderr, /Unexpected official package/);
+    if (scenario === "conflict") {
+      assert.match(r.stderr, /EEXIST/);
+      assert.equal(fs.readFileSync(f.archive, "utf8"), "other writer");
+    } else if (scenario === "success") {
+      assert.deepEqual(fs.readFileSync(f.dest), f.data);
+    } else {
+      assert(!fs.existsSync(f.archive));
+    }
+    assert.deepEqual(
+      fs.readdirSync(f.cache).filter((name) => name.startsWith("fetch-")),
+      ["fetch-existing"],
+    );
+    assert.equal(
+      fs.readFileSync(path.join(other, "package.part"), "utf8"),
+      "keep",
+    );
+  });
 }
 win(
   "prepare uses System32 bsdtar with a competing PATH entry and Unicode/spaced paths",

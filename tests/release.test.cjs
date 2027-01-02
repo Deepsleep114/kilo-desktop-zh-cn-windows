@@ -35,6 +35,8 @@ function fixture(t) {
     write(name, "fixture");
   write(".cache/current.txt", "build-OLD123");
   write("dist/SHA256SUMS.txt", "protected");
+  write(".cache/current-1.0.4-intl.2.txt", "build-OLD222");
+  write("dist/r2/SHA256SUMS.txt", "previous release");
   write(".cache/build-ABC123/payload/app.delta", "v2");
   const release = receipt(root, path.join(root, ".cache/build-ABC123"));
   const seal = (meta = release) => {
@@ -46,7 +48,7 @@ function fixture(t) {
   };
   return { root, write, release, seal };
 }
-test("R2 ignores the old R1 pointer and keeps its build, installer and sums separate", (t) => {
+test("R3 ignores R1 and R2 pointers and keeps its build and checksums separate", (t) => {
   const { root, seal } = fixture(t);
   assert.throws(() => plan(root), /npm run build/);
   seal();
@@ -54,6 +56,11 @@ test("R2 ignores the old R1 pointer and keeps its build, installer and sums sepa
   assert.equal(p.version, version);
   assert.equal(p.dest, path.join("dist", revision));
   assert.equal(p.filename, filename);
+  assert.notEqual(p.dest, path.join("dist", "r2"));
+  assert.equal(
+    fs.readFileSync(path.join(root, "dist/r2/SHA256SUMS.txt"), "utf8"),
+    "previous release",
+  );
   assert.equal(
     fs.readFileSync(path.join(root, "dist/SHA256SUMS.txt"), "utf8"),
     "protected",
@@ -71,4 +78,20 @@ test("stale stages, changed translations and mismatched deltas stop packaging", 
   assert.throws(() => plan(root), /Stale payload/);
   write(".cache/" + pointer, "../build-ABC123");
   assert.throws(() => plan(root), /stage name/);
+});
+
+test("installer identity, default directory and locked package use the current revision", () => {
+  const upstream = require("../tools/version.cjs").version;
+  const lock = require("../package-lock.json");
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[""].version, version);
+  const windowsVersion = upstream + "." + revision.slice(1);
+  const read = (file) => fs.readFileSync(path.join(__dirname, "../installer", file), "utf8");
+  const program = read("Program.cs");
+  for (const attr of ["AssemblyVersion", "AssemblyFileVersion"])
+    assert.ok(program.includes(attr + '("' + windowsVersion + '")'), attr);
+  assert.ok(read("app.manifest").includes('<assemblyIdentity version="' + windowsVersion + '"'));
+  assert.ok(read("Engine.cs").includes('"Kilo-Intl-' + upstream + "-" + revision + '"'));
+  assert.equal(pointer, "current-" + version + ".txt");
+  assert.equal(filename, "Kilo-Desktop-Multilingual-" + upstream + "-" + revision + "-win-x64-Setup.exe");
 });

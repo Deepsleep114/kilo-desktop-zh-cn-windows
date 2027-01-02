@@ -1936,7 +1936,7 @@
   "generate pull request content": "générer le contenu de la demande de fusion",
   "Creating draft PR...": "Création d'une proposition de fusion en brouillon...",
   "Draft PR #${…} created": "PR de brouillon #${…} créé",
-  "Pulling...": "Téléchargement...",
+  "Pulling...": "Récupération des modifications...",
   "Could not add the error to the chat": "Impossible d'ajouter l'erreur au chat",
   "No repository actions here": "Aucune action de référentiel disponible ici",
   "This session's folder is not a git repository.": "Ce dossier ne contient pas un dépôt Git.",

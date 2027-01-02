@@ -11,12 +11,12 @@ const main = require("../runtime/main.cjs");
 const picker = require("../runtime/renderer.cjs");
 const expose = require("../runtime/preload.cjs");
 const version = require("./version.cjs");
-const { transform, report, missed, editOnce } = require("./localize.cjs");
+const { transform, editOnce } = require("./localize.cjs");
 const { collect, serialize } = require("./catalog.cjs");
 
 function integrate(read) {
-  report.length = 0;
-  missed.clear();
+  const report = [];
+  const missed = new Set();
   const catalog = collect();
   const moduleName = path.posix.basename(version.catalog);
   const result = {};
@@ -29,7 +29,7 @@ function integrate(read) {
     ")(s,__kl);\n";
   const searchEntry =
     '{id:"interface-language",title:__klCatalog.languages[__klState.active][1],section:"appearance",keywords:["language","locale","语言","語言","langue","язык","言語","언어","sprache","idioma",...Object.values(__klCatalog.languages).map(row=>row[0])]},';
-  let core = transform(read(version.main), true);
+  let core = transform(read(version.main), true, { report, missed });
   const mainSettings = '"kilo.shell/setting": [\n\t\t\t{\n\t\t\t\tid: "theme"';
   core = editOnce(
     core,
@@ -64,7 +64,11 @@ function integrate(read) {
     "e.contextBridge.exposeInMainWorld(`kernelBridge`,t);(" + expose + ")(e);",
   );
   result[version.preload] = Buffer.from(preload);
-  let ui = transform(read(version.renderer), false, { requireTargets: true });
+  let ui = transform(read(version.renderer), false, {
+    requireTargets: true,
+    report,
+    missed,
+  });
   const uiSettings = '"kilo.shell/setting":[{id:`theme`';
   ui = editOnce(ui, uiSettings, uiSettings.replace("[", "[" + searchEntry));
   const prefix = [

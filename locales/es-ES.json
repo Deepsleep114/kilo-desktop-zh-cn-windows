@@ -1936,7 +1936,7 @@
   "generate pull request content": "Generar contenido de solicitud de extracción",
   "Creating draft PR...": "Creación de una propuesta de cambios (PR) en borrador...",
   "Draft PR #${…} created": "Solicitud de PR #${…} creada como borrador",
-  "Pulling...": "Está cargando...",
+  "Pulling...": "Trayendo cambios...",
   "Could not add the error to the chat": "No se pudo añadir el error al chat",
   "No repository actions here": "Aquí no hay acciones de repositorio disponibles",
   "This session's folder is not a git repository.": "La carpeta de esta sesión no es un repositorio de Git.",

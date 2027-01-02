@@ -46,8 +46,25 @@ test("The early browser pane and menu labels are localized by context", () => {
 });
 test("Git enum values, keyboard bindings, URLs and HTTP headers are unchanged", () => {
   const code =
-    "const item={kind:b([`Copied`,`Renamed`]),keybinding:`Delete`};headers.get(`Location`);if(e.key===`Delete`)remove();";
+    "const item={kind:b([`Copied`,`Renamed`]),keybinding:`Delete`};headers.get(`Location`);line.startsWith(`Local folder`);if(e.key===`Delete`)remove();";
   assert.equal(render(code), code);
+});
+test("Only transforms in the same build share coverage and missed labels", () => {
+  const first = { report: [], missed: new Set() };
+  const second = { report: [], missed: new Set() };
+  const pad = " ".repeat(180000);
+  const source = pad + '({title:"Settings",label:"Unlisted first label"})';
+  const other = pad + '({title:"Browser",label:"Unlisted second label"})';
+  assert.equal(transform(source, false, first), transform(source));
+  transform(other, false, second);
+  assert.deepEqual(first.report.map((r) => r[1]), ["Settings"]);
+  assert.deepEqual([...first.missed], ["Unlisted first label"]);
+  assert.deepEqual(second.report.map((r) => r[1]), ["Browser"]);
+  assert.deepEqual([...second.missed], ["Unlisted second label"]);
+  transform(other, false, first);
+  assert.deepEqual(first.report.map((r) => r[1]), ["Settings", "Browser"]);
+  assert.equal(first.missed.size, 2);
+  assert.equal(second.report.length, 1);
 });
 test("Dynamic expressions retain evaluation order, coercion and literal user data", () => {
   const line = "({label:`Remove ${next()} from ${next()}`})";
@@ -132,3 +149,23 @@ test("Changed main process source is rejected", () =>
     () => transform("const unrelated = 42;", true),
     /Version guard/,
   ));
+test("Only Conda permission warnings are localized inside push calls", () => {
+  const code =
+    "({PermissionDetail:function(channel){" +
+    "const list=[];list.push(`Unknown channel: ${channel}`);" +
+    "list.push(`Removes the entire environment and all of its packages. This is irreversible — review carefully before allowing.`);" +
+    "list.push(`Updates all packages in the environment; this can break it.`);" +
+    "list.push(`Takes highest priority over your existing channels.`);" +
+    "list.push(`Non-default package source: ${channel}`);" +
+    "list.push(`Settings`);return list;}})";
+  const value = "local$&${…}";
+  const out = evaluate(code).PermissionDetail(value);
+  assert.equal(out[0], "未知软件源：" + value);
+  assert.match(out[1], /无法撤销/);
+  assert.match(out[2], /所有软件包/);
+  assert.match(out[3], /优先级/);
+  assert.equal(out[4], "非默认软件包来源：" + value);
+  assert.equal(out[5], "Settings");
+  const other = code.replace("PermissionDetail", "collectLog");
+  assert.equal(render(other), other);
+});

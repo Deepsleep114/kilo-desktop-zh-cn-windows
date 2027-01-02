@@ -13,9 +13,10 @@ function languageState(app, ipc, dialog, fs, path, catalog, resolve) {
       return null;
     }
   };
-  const profile =
+  const profile = path.resolve(
     app.commandLine.getSwitchValue("user-data-dir") ||
-    path.join(app.getPath("appData"), "Kilo Desktop Intl");
+      path.join(app.getPath("appData"), "Kilo Desktop Intl"),
+  );
   const config = path.join(profile, "interface-language.txt");
   const seed = path.join(
     path.dirname(process.execPath),
@@ -31,10 +32,12 @@ function languageState(app, ipc, dialog, fs, path, catalog, resolve) {
       preferred = app.getSystemLocale();
     } catch {}
   }
-  const system = resolve(
-    preferred || Intl.DateTimeFormat().resolvedOptions().locale,
-    languages,
-  );
+  if (!preferred) {
+    try {
+      preferred = Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {}
+  }
+  const system = resolve(preferred || "en-US", languages);
   const active = selected === "auto" ? system : selected;
   const authorized = ({ sender, senderFrame }) => {
     if (
@@ -56,6 +59,31 @@ function languageState(app, ipc, dialog, fs, path, catalog, resolve) {
       return false;
     }
   };
+  // Use the same ordered channel for the initial snapshot and later changes.
+  // Keep only the subscribed frame, never a general renderer IPC endpoint.
+  const watchers = new Map();
+  function notify(sender, frame) {
+    try {
+      if (authorized({ sender, senderFrame: frame })) {
+        frame.send("kilo-l10n:pending", selected);
+        return;
+      }
+    } catch {} // The window may have been closed or navigated away.
+    watchers.get(sender)?.stop();
+  }
+  ipc.on("kilo-l10n:watch", (event, enabled) => {
+    if (!authorized(event) || typeof enabled !== "boolean") return;
+    const { sender, senderFrame: frame } = event;
+    watchers.get(sender)?.stop();
+    if (!enabled) return;
+    function stop() {
+      watchers.delete(sender);
+      sender.removeListener("destroyed", stop);
+    }
+    watchers.set(sender, { frame, stop });
+    sender.once("destroyed", stop);
+    notify(sender, frame);
+  });
   ipc.handle("kilo-l10n:select", (event, id) => {
     if (!authorized(event) || !valid(id) || asking || pending) return false;
     const tmp = config + "." + process.pid + "." + Date.now() + ".tmp";
@@ -65,8 +93,6 @@ function languageState(app, ipc, dialog, fs, path, catalog, resolve) {
       fs.writeFileSync(tmp, id + "\n", { encoding: "utf8", flag: "wx" });
       created = true;
       fs.renameSync(tmp, config);
-      selected = id;
-      return true;
     } catch {
       if (created)
         try {
@@ -74,6 +100,9 @@ function languageState(app, ipc, dialog, fs, path, catalog, resolve) {
         } catch {}
       return false;
     }
+    selected = id;
+    for (const [sender, { frame }] of watchers) notify(sender, frame);
+    return true;
   });
   let asking = false;
   let pending = false;

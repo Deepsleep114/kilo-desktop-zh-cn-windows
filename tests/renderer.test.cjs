@@ -3,12 +3,18 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const createPicker = require("../runtime/renderer.cjs");
 const languages = require("../locales/languages.json");
-function mount(lang, system = "zh-CN", ok = true) {
+function mount(lang, system = "zh-CN", ok = true, live) {
   let state = [],
     idx = 0,
     count = 0,
-    stored;
+    stored,
+    mounted = false,
+    cleanup;
   const React = {
+    useEffect(effect) {
+      if (!mounted) cleanup = effect();
+      mounted = true;
+    },
     useState(value) {
       const i = idx++;
       if (!(i in state)) state[i] = value;
@@ -25,6 +31,7 @@ function mount(lang, system = "zh-CN", ok = true) {
       return ok;
     },
     restart: async () => count++,
+    ...live,
   };
   const picker = createPicker(
     React,
@@ -48,9 +55,33 @@ function mount(lang, system = "zh-CN", ok = true) {
   }
   return {
     render,
+    unmount: () => cleanup?.(),
     change: (id) => render().select.onChange({ currentTarget: { value: id } }),
   };
 }
+test("An older save response must not overwrite the latest pending language", async () => {
+  const listeners = new Set();
+  let confirm;
+  const bridge = {
+    watchSelection(callback) {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+    select: () => new Promise((resolve) => { confirm = resolve; }),
+  };
+  const app = mount("en-US", "zh-CN", true, bridge);
+  const saving = app.change("ru-RU");
+  for (const id of ["ru-RU", "fr-FR"])
+    for (const report of listeners) report(id);
+  confirm(true);
+  await saving;
+  assert.equal(app.render().select.value, "fr-FR");
+  assert.equal(app.render().restart.children, languages["fr-FR"][6]);
+  for (const report of listeners) report("en-US");
+  assert.equal(app.render().restart, undefined);
+  app.unmount();
+  assert.equal(listeners.size, 0);
+});
 test("Welcome and Appearance use the same ten choices and translated messaging", async () => {
   for (const [id, ui] of Object.entries(languages)) {
     const app = mount(id),

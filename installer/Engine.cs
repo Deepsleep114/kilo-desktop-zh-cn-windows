@@ -20,7 +20,7 @@ namespace KiloIntl
             string adjacent=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,PackageFile);
             return File.Exists(adjacent) ? adjacent : Path.Combine(Local, "KiloDesktop", "app-1.0.4");
         } }
-        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-Intl-1.0.4-r2"); } }
+        internal static string DefaultTarget { get { return Path.Combine(Local, "Programs", "Kilo-Intl-1.0.4-r3"); } }
         static string InvalidSource { get {return Strings.Get("invalid");} }
         static string BadPackage { get {return Strings.Get("corrupt");} }
 

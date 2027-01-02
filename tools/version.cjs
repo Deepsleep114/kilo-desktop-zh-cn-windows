@@ -1,6 +1,9 @@
 "use strict";
 module.exports = Object.freeze({
   version: "1.0.4",
+  electronVersion: "45.8.1",
+  electronSHA256:
+    "79952d052efe63056a11e868b1261585222a2bad42591d92ee90e7c0e10d1178",
   renderer: ".vite/renderer/main_window/assets/index-DRyLY0h5.js",
   main: ".vite/build/app.js",
   preload: ".vite/build/preload.cjs",
